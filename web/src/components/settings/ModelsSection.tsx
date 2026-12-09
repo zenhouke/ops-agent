@@ -10,15 +10,20 @@ export function ModelsSection({
   editingModel,
   saving,
   testResult,
+  discoveredModels,
+  discoveringModels,
+  modelDiscoveryMessage,
   onStartCreate,
   onStartEdit,
   onStartDelete,
   onFormChange,
+  onProviderChange,
   onConnectionFieldChange,
   onCancelForm,
   onSave,
   onSetDefault,
   onTest,
+  onDiscoverModels,
 }: ModelsSectionProps) {
   const { t } = useAppearance()
   return (
@@ -33,6 +38,12 @@ export function ModelsSection({
 
       {showModelForm ? (
         <form className="bg-ops-deep/40 p-6 rounded-2xl border border-ops-border/20 grid grid-cols-2 gap-5 mt-2 animate-in slide-in-from-top-4 duration-300" onSubmit={onSave}>
+          <label className="col-span-2 flex flex-col gap-2 text-xs text-ops-muted">
+            {t('settings.modelServiceProtocol')}
+            <select className="field-control" value={modelForm.provider} onChange={(event) => onProviderChange(event.target.value)}>
+              {modelProviderPresets.map((preset) => <option key={preset.provider} value={preset.provider}>{preset.label}</option>)}
+            </select>
+          </label>
           <label className="flex flex-col gap-2 text-[11px] font-bold  tracking-widest text-ops-muted/70 col-span-2">
             {t('settings.endpointBaseUrl')}
             <input className="field-control font-mono" value={modelForm.baseUrl} onChange={(event) => onConnectionFieldChange({ baseUrl: event.target.value })} placeholder="https://你的服务地址/v1" required />
@@ -41,7 +52,15 @@ export function ModelsSection({
             {t('settings.authorizationToken')}
             <input className="field-control font-mono" type="password" value={modelForm.apiKey} onChange={(event) => onConnectionFieldChange({ apiKey: event.target.value })} placeholder={editingModel ? t('settings.unmodified') : 'API Key'} required={!editingModel} />
           </label>
-          <p className="col-span-2 text-xs text-ops-muted">保存服务地址和 API Key 后，在聊天输入框旁打开模型列表，自行选择该服务提供的模型。</p>
+          <label className="col-span-2 flex flex-col gap-2 text-xs text-ops-muted">
+            {t('settings.defaultModelName')}
+            <input className="field-control font-mono" list="model-service-models" value={modelForm.modelName} onChange={(event) => onFormChange({ ...modelForm, modelName: event.target.value })} placeholder={t('settings.modelNamePlaceholder')} />
+            <datalist id="model-service-models">
+              {discoveredModels.map((model) => <option key={model} value={model} />)}
+            </datalist>
+          </label>
+          <p className="col-span-2 text-xs text-ops-muted">{t('settings.modelSelectionHelp')}</p>
+          {modelDiscoveryMessage ? <p role="status" className="col-span-2 text-xs text-ops-muted">{modelDiscoveryMessage}</p> : null}
           <details className="col-span-2">
             <summary className="cursor-pointer text-xs text-ops-muted">高级设置（可选）</summary>
             <div className="mt-4 grid grid-cols-2 gap-5">
@@ -54,7 +73,7 @@ export function ModelsSection({
               </label>
               <label className="flex flex-col gap-2 text-[11px] font-bold  tracking-widest text-ops-muted/70">
                 {t('settings.temperature')}
-                <input className="field-control font-mono" type="number" step="0.1" value={modelForm.temperature} onChange={(event) => onFormChange({ ...modelForm, temperature: event.target.value })} required />
+                <input className="field-control font-mono" type="number" min="0" max="1" step="0.1" value={modelForm.temperature} onChange={(event) => onFormChange({ ...modelForm, temperature: event.target.value })} required />
               </label>
               <label className="flex flex-col gap-2 text-[11px] font-bold  tracking-widest text-ops-muted/70 col-span-2 sm:col-span-1">
                 {t('settings.maxTokenOutput')}
@@ -71,11 +90,14 @@ export function ModelsSection({
             </div>
           </details>
           {testResult ? <div className="col-span-2 p-4 text-[11px] font-mono text-ops-cyan bg-ops-cyan/10 border border-ops-cyan/20 rounded-xl break-all animate-in fade-in duration-300">{testResult}</div> : null}
-          <div className="flex items-center justify-between gap-3 mt-4 pt-6 border-t border-ops-border/20 col-span-2">
-            <button type="button" className="button px-6" onClick={onTest} disabled={saving || !modelForm.baseUrl.trim() || (!editingModel && !modelForm.apiKey.trim())}>测试并获取模型列表</button>
+          <div className="flex flex-wrap items-center justify-between gap-3 mt-4 pt-6 border-t border-ops-border/20 col-span-2">
+            <div className="flex flex-wrap gap-3">
+              <button type="button" className="button px-6" onClick={onDiscoverModels} disabled={saving || discoveringModels || !modelForm.baseUrl.trim() || (!editingModel && !modelForm.apiKey.trim())}>{discoveringModels ? t('settings.processing') : t('settings.fetchModelList')}</button>
+              <button type="button" className="button px-6" onClick={onTest} disabled={saving || discoveringModels || !modelForm.modelName.trim() || !modelForm.baseUrl.trim() || (!editingModel && !modelForm.apiKey.trim())}>{t('settings.testModelConnection')}</button>
+            </div>
             <div className="flex items-center gap-3">
               <button type="button" className="button px-6" onClick={onCancelForm}>{t('common.cancel')}</button>
-              <button type="submit" className="button button-primary px-8" disabled={saving || !modelForm.baseUrl.trim()}>{saving ? t('settings.processing') : '保存服务'}</button>
+              <button type="submit" className="button button-primary px-8" disabled={saving || discoveringModels || !modelForm.baseUrl.trim()}>{saving ? t('settings.processing') : '保存服务'}</button>
             </div>
           </div>
         </form>

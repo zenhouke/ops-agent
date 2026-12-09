@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useState } from 'react'
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import {
   createModelConfig,
   deleteModelConfig,
@@ -6,10 +6,12 @@ import {
   getModelConfigs,
   setDefaultModelConfig,
   updateModelConfig,
+  testModelConfig,
 } from '../../api'
 import type { ModelConfig } from '../../types/ops'
 import { modelProviderPresets } from '../../types/modelProviderPresets'
 import type { ModelForm, SettingsDialogProps } from './settingsTypes'
+import { useAppearance } from '../../hooks/useAppearance'
 
 const defaultPreset = modelProviderPresets[0]
 const emptyModelForm: ModelForm = {
@@ -51,6 +53,9 @@ export function useModelSettings({
   onModelOptionsChange,
   onSelectedModelChange,
 }: ModelSettingsOptions) {
+  const { t } = useAppearance()
+  const connectionVersion = useRef(0)
+  const connectionPending = useRef(false)
   const [modelConfigs, setModelConfigs] = useState<ModelConfig[]>([])
   const [modelForm, setModelForm] = useState<ModelForm>(emptyModelForm)
   const [showModelForm, setShowModelForm] = useState(false)
@@ -62,6 +67,14 @@ export function useModelSettings({
   const [discoveryMessage, setDiscoveryMessage] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => () => { connectionVersion.current++ }, [])
+
+  const changeForm = (form: ModelForm) => {
+    connectionVersion.current++
+    setTestResult(null)
+    setModelForm(form)
+  }
 
   const loadModels = useCallback(async () => {
     try {
@@ -89,6 +102,8 @@ export function useModelSettings({
   }
 
   const resetForm = () => {
+    connectionVersion.current++
+    setError(null)
     setEditingModel(null)
     setShowModelForm(false)
     setTestResult(null)
@@ -105,23 +120,27 @@ export function useModelSettings({
   }
 
   const startEdit = (config: ModelConfig) => {
+    connectionVersion.current++
+    setError(null)
     setEditingModel(config)
     setDeletingModel(null)
     setTestResult(null)
-    setDiscoveredModels([config.modelName])
+    setDiscoveredModels(config.modelName ? [config.modelName] : [])
     setDiscoveryMessage(null)
     setModelForm(modelToForm(config))
     setShowModelForm(true)
   }
 
   const handleProviderChange = (provider: string) => {
+    connectionVersion.current++
     const preset = modelProviderPresets.find((item) => item.provider === provider)
     setDiscoveredModels([])
     setDiscoveryMessage(null)
+    setTestResult(null)
     setModelForm((current) => ({
       ...current,
       provider,
-      baseUrl: preset?.baseUrl ?? current.baseUrl,
+      baseUrl: preset?.baseUrl || current.baseUrl,
       modelName: '',
     }))
   }
@@ -129,25 +148,40 @@ export function useModelSettings({
   const updateConnectionField = (
     updates: Partial<Pick<ModelForm, 'baseUrl' | 'apiKey'>>,
   ) => {
+    connectionVersion.current++
     setDiscoveredModels([])
     setDiscoveryMessage(null)
+    setTestResult(null)
     setModelForm((current) => ({ ...current, ...updates }))
   }
 
-  const payload = () => ({
-    name: modelForm.name.trim() || 'API 服务',
-    provider: modelForm.provider,
-    baseUrl: modelForm.baseUrl.trim(),
-    apiKey: modelForm.apiKey.trim() || undefined,
-    modelName: '',
-    isDefault: modelForm.isDefault,
-    timeoutSeconds: Number(modelForm.timeoutSeconds) || 30,
-    temperature: Number(modelForm.temperature) || 0.2,
-    maxTokens: Number(modelForm.maxTokens) || 1024,
-    description: modelForm.description.trim(),
-  })
+  const payload = () => {
+    const timeout = Number(modelForm.timeoutSeconds)
+    const temperature = Number(modelForm.temperature)
+    const maxTokens = Number(modelForm.maxTokens)
+    if (!modelForm.timeoutSeconds.trim() || !Number.isInteger(timeout) || timeout <= 0
+      || !modelForm.temperature.trim() || !Number.isFinite(temperature) || temperature < 0 || temperature > 1
+      || !modelForm.maxTokens.trim() || !Number.isInteger(maxTokens) || maxTokens <= 0) {
+      throw new Error(t('settings.invalidModelParameters'))
+    }
+    return {
+      name: modelForm.name.trim() || 'API 服务',
+      provider: modelForm.provider,
+      baseUrl: modelForm.baseUrl.trim(),
+      apiKey: modelForm.apiKey.trim() || undefined,
+      modelName: modelForm.modelName.trim(),
+      isDefault: modelForm.isDefault,
+      timeoutSeconds: timeout,
+      temperature,
+      maxTokens,
+      description: modelForm.description.trim(),
+    }
+  }
 
   const discover = async () => {
+    if (connectionPending.current) return
+    connectionPending.current = true
+    const version = connectionVersion.current
     setDiscoveringModels(true)
     setDiscoveryMessage(null)
     setTestResult(null)
@@ -158,32 +192,35 @@ export function useModelSettings({
         provider: modelForm.provider,
         baseUrl: modelForm.baseUrl.trim(),
         apiKey: modelForm.apiKey.trim(),
-        timeoutSeconds: Number(modelForm.timeoutSeconds) || 30,
+        timeoutSeconds: Number(modelForm.timeoutSeconds),
         providerOptions: modelForm.providerOptions,
       })
+      if (version !== connectionVersion.current) return
       setDiscoveredModels(result.models)
       setModelForm((current) => ({
         ...current,
         modelName: result.models.includes(current.modelName)
           ? current.modelName
-          : result.models[0] ?? '',
+          : result.models[0] ?? current.modelName,
       }))
       setDiscoveryMessage(
         result.models.length > 0
-          ? `Discovered ${result.models.length} models.`
-          : 'No models were returned by this provider.',
+          ? t('settings.modelsDiscovered', { count: String(result.models.length) })
+          : t('settings.modelsEmpty'),
       )
     } catch (discoverError) {
+      if (version !== connectionVersion.current) return
       setDiscoveredModels([])
-      setModelForm((current) => ({ ...current, modelName: '' }))
       setError(discoverError instanceof Error ? discoverError.message : 'Model discovery failed')
     } finally {
+      connectionPending.current = false
       setDiscoveringModels(false)
     }
   }
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (connectionPending.current) return
     await runSaving(async () => {
       const saved = editingModel
         ? await updateModelConfig(editingModel.id, payload())
@@ -199,7 +236,7 @@ export function useModelSettings({
       setModelConfigs(next)
       onModelOptionsChange([])
       if (saved.isDefault) {
-        onSelectedModelChange('')
+        onSelectedModelChange(saved.modelName)
         window.dispatchEvent(new Event('ops-agent:model-service-changed'))
       }
       resetForm()
@@ -212,7 +249,7 @@ export function useModelSettings({
       const next = modelConfigs.map((item) => ({ ...item, isDefault: item.id === selected.id }))
       setModelConfigs(next)
       onModelOptionsChange([])
-      onSelectedModelChange('')
+      onSelectedModelChange(selected.modelName)
       window.dispatchEvent(new Event('ops-agent:model-service-changed'))
     }, 'Failed to set default model')
   }
@@ -229,23 +266,38 @@ export function useModelSettings({
   }
 
   const test = async () => {
+    if (connectionPending.current) return
+    if (!modelForm.modelName.trim()) {
+      setError(t('settings.modelRequiredForTest'))
+      return
+    }
+    connectionPending.current = true
+    const version = connectionVersion.current
     setTestResult(null)
-    await runSaving(async () => {
-      const result = await discoverModelConfigModels({
+    setSaving(true)
+    setError(null)
+    try {
+      const result = await testModelConfig({
+        ...payload(),
         configId: editingModel?.id,
-        provider: modelForm.provider,
-        baseUrl: modelForm.baseUrl.trim(),
-        apiKey: modelForm.apiKey.trim(),
-        timeoutSeconds: Number(modelForm.timeoutSeconds) || 30,
       })
-      setTestResult(result.models.length ? `连接成功，发现 ${result.models.length} 个模型。保存后可在聊天中选择。` : '连接成功，但服务返回的模型列表为空。请检查该服务是否提供模型目录。')
-    }, '获取模型列表失败')
+      if (version !== connectionVersion.current) return
+      if (result.success) setTestResult(t('settings.modelTestSucceeded'))
+      else setError(t('settings.modelTestFailed'))
+    } catch (failure) {
+      if (version === connectionVersion.current) {
+        setError(failure instanceof Error ? failure.message : t('settings.modelTestFailed'))
+      }
+    } finally {
+      connectionPending.current = false
+      setSaving(false)
+    }
   }
 
   return {
     modelConfigs,
     modelForm,
-    setModelForm,
+    setModelForm: changeForm,
     showModelForm,
     editingModel,
     deletingModel,

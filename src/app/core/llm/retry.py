@@ -9,6 +9,34 @@ from anthropic import APIConnectionError
 
 MAX_MODEL_RETRIES = 3
 
+_MODEL_ERROR_CODES = {
+    "overloaded_error", "rate_limit_error", "service_unavailable_error", "stream_error",
+    "insufficient_quota", "authentication_error", "permission_denied",
+}
+
+
+class ModelStreamError(RuntimeError):
+    def __init__(self, error: object) -> None:
+        code = (error.get("code") or error.get("type")) if isinstance(error, dict) else None
+        safe_code = code if isinstance(code, str) and code in _MODEL_ERROR_CODES else "model_stream_error"
+        super().__init__(f"Model API streaming failed ({safe_code})")
+        self.body = {"error": {"type": safe_code}}
+
+
+class ModelHTTPError(RuntimeError):
+    def __init__(self, response: httpx.Response) -> None:
+        response.read()
+        try:
+            body = response.json()
+        except ValueError:
+            body = {}
+        error = body.get("error") if isinstance(body, dict) else None
+        normalized = ModelStreamError(error)
+        super().__init__(f"Model API request failed (HTTP {response.status_code}, {normalized.body['error']['type']})")
+        self.status_code = response.status_code
+        self.response = response
+        self.body = normalized.body
+
 
 class ModelStreamInterrupted(RuntimeError):
     """The upstream stream closed without its completion marker."""

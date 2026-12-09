@@ -111,14 +111,14 @@ class ModelConfigView(BaseModel):
 
 class ModelConfigCreate(BaseModel):
     name: str = "API 服务"
-    provider: Literal["anthropic"] = "anthropic"
+    provider: Literal["anthropic", "openai_responses", "openai_compatible"] = "anthropic"
     base_url: str
     api_key: SecretStr
     model_name: str = ""
     is_default: bool = False
-    timeout_seconds: int = 30
-    temperature: float = 0.2
-    max_tokens: int = 1024
+    timeout_seconds: int = Field(default=30, gt=0)
+    temperature: float = Field(default=0.2, ge=0, le=1, allow_inf_nan=False)
+    max_tokens: int = Field(default=1024, gt=0)
     prompt_cache_enabled: bool = True
     prompt_cache_ttl: Literal["ephemeral", "one_hour"] = "ephemeral"
     description: str = ""
@@ -126,27 +126,28 @@ class ModelConfigCreate(BaseModel):
 
 class ModelConfigUpdate(BaseModel):
     name: str | None = None
-    provider: Literal["anthropic"] | None = None
+    provider: Literal["anthropic", "openai_responses", "openai_compatible"] | None = None
     base_url: str | None = None
     api_key: SecretStr | None = None
     model_name: str | None = None
     is_default: bool | None = None
-    timeout_seconds: int | None = None
-    temperature: float | None = None
-    max_tokens: int | None = None
+    timeout_seconds: int | None = Field(default=None, gt=0)
+    temperature: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+    max_tokens: int | None = Field(default=None, gt=0)
     prompt_cache_enabled: bool | None = None
     prompt_cache_ttl: Literal["ephemeral", "one_hour"] | None = None
     description: str | None = None
 
 
 class ModelConnectionTestRequest(BaseModel):
-    provider: Literal["anthropic"]
+    config_id: int | None = Field(default=None, gt=0)
+    provider: Literal["anthropic", "openai_responses", "openai_compatible"]
     base_url: str
-    api_key: SecretStr
+    api_key: SecretStr | None = None
     model_name: str = Field(min_length=1)
-    timeout_seconds: int = 30
-    temperature: float = 0.2
-    max_tokens: int = 1024
+    timeout_seconds: int = Field(default=30, gt=0)
+    temperature: float = Field(default=0.2, ge=0, le=1, allow_inf_nan=False)
+    max_tokens: int = Field(default=1024, gt=0)
     prompt_cache_enabled: bool = True
     prompt_cache_ttl: Literal["ephemeral", "one_hour"] = "ephemeral"
     provider_options: dict[str, Any] = Field(default_factory=dict)
@@ -159,10 +160,10 @@ class ModelConnectionTestResponse(BaseModel):
 
 class ModelDiscoveryRequest(BaseModel):
     config_id: int | None = None
-    provider: Literal["anthropic"] = "anthropic"
+    provider: Literal["anthropic", "openai_responses", "openai_compatible"] = "anthropic"
     base_url: str
     api_key: SecretStr | None = None
-    timeout_seconds: int = 30
+    timeout_seconds: int = Field(default=30, gt=0)
     provider_options: dict[str, Any] = Field(default_factory=dict)
 
 

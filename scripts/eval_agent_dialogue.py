@@ -553,7 +553,7 @@ def scenario_auxiliary_generation_uses_default_model() -> None:
             engine.dispose()
 
 
-def scenario_cc_switch_is_the_only_active_provider() -> None:
+def scenario_supported_model_protocols() -> None:
     from app.core.llm.factory import build_llm_provider
     from app.core.llm.cc_switch import DEFAULT_MODEL, DEFAULT_BASE_URL
     from app.services.model_service import ModelService
@@ -569,16 +569,16 @@ def scenario_cc_switch_is_the_only_active_provider() -> None:
         assert config.model_name == DEFAULT_MODEL and config.base_url == DEFAULT_BASE_URL
         assert config.model_name == ""  # No hard-coded model choice.
         for provider in ModelProvider:
-            if provider == ModelProvider.ANTHROPIC:
+            if provider in {ModelProvider.ANTHROPIC, ModelProvider.OPENAI_RESPONSES, ModelProvider.OPENAI_COMPATIBLE}:
                 continue
             try:
                 build_llm_provider(config.model_copy(update={"provider": provider}))
             except ValueError as exc:
-                assert "CC Switch" in str(exc)
+                assert "Supported model services" in str(exc)
             else:
                 raise AssertionError(f"Legacy provider remains callable: {provider}")
         try:
-            ModelConfigCreate(name="legacy", provider="openai_compatible", base_url="http://example.invalid", api_key="evaluation", model_name="legacy")
+            ModelConfigCreate(name="legacy", provider="qwen", base_url="http://example.invalid", api_key="evaluation", model_name="legacy")
         except ValidationError:
             pass
         else:
@@ -971,7 +971,7 @@ def scenario_models_discovered_from_configured_service() -> None:
     from unittest.mock import MagicMock
     from sqlmodel import Session, create_engine
     from app.db.models import ModelConfigRecord
-    config = model_config().model_copy(update={"base_url": "https://models.invalid/v1", "api_key": SecretStr("evaluation-key")})
+    config = model_config().model_copy(update={"provider": ModelProvider.ANTHROPIC, "base_url": "https://models.invalid/v1", "api_key": SecretStr("evaluation-key")})
     calls = []
     def respond(request):
         calls.append(request)
@@ -1336,8 +1336,520 @@ def scenario_knowledge_automatic_replanning() -> None:
         assert manager.latest(conversation.id).status == 'succeeded' and manager.latest(conversation.id).retry_count == 1
 
 
+def scenario_model_connection_stream_and_tools() -> None:
+    import httpx
+    from anthropic import Anthropic
+    from app.core.llm.providers.anthropic import AnthropicLLMProvider
+    from app.services.model_service import ModelService
+
+    config = model_config().model_copy(update={"provider": ModelProvider.ANTHROPIC, "temperature": 0, "model_name": "probe-model"})
+    requests = []
+    def events(*, arguments='{"value":"OK"}', name="connection_probe", complete=True):
+        result = [
+            {"type": "message_start", "message": {"id": "message-probe", "type": "message", "role": "assistant", "model": "probe-model", "content": [], "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 0}}},
+            {"type": "content_block_start", "index": 0, "content_block": {"type": "tool_use", "id": "tool-probe", "name": name, "input": {}}},
+            {"type": "content_block_delta", "index": 0, "delta": {"type": "input_json_delta", "partial_json": arguments}},
+            {"type": "content_block_stop", "index": 0},
+            {"type": "message_delta", "delta": {"stop_reason": "tool_use", "stop_sequence": None}, "usage": {"output_tokens": 12}},
+        ]
+        if complete:
+            result.append({"type": "message_stop"})
+        return "".join(f"event: {row['type']}\ndata: {json.dumps(row)}\n\n" for row in result)
+
+    mode = "success"
+    def respond(request):
+        body = json.loads(request.content)
+        requests.append(body)
+        assert body["model"] == "probe-model" and body["stream"] is True
+        assert body["temperature"] == 0
+        assert body["tools"][0]["name"] == "connection_probe"
+        assert body["tool_choice"] == {"type": "tool", "name": "connection_probe"}
+        if mode in {"401", "404", "429", "500"}:
+            return httpx.Response(int(mode), json={"error": {"type": "api_error", "message": "private-value"}})
+        if mode == "timeout":
+            raise httpx.ReadTimeout("private-value", request=request)
+        stream = events(arguments='{"value":"wrong"}' if mode == "wrong-value" else '{"value":"OK"}',
+                        name="wrong_tool" if mode == "wrong-tool" else "connection_probe", complete=mode != "truncated")
+        if mode == "malformed":
+            stream = events(arguments="not-json")
+        if mode == "empty":
+            stream = 'event: message_stop\ndata: {"type":"message_stop"}\n\n'
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, text=stream)
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        sdk = Anthropic(api_key="evaluation-key", base_url="https://model.invalid", http_client=client)
+        service = ModelService(provider_client=AnthropicLLMProvider(client=sdk))
+        for mode in ["success", "wrong-value", "wrong-tool", "truncated", "malformed", "empty", "401", "404", "429", "500", "timeout"]:
+            before = len(requests)
+            assert service.test_connection(config) is (mode == "success"), mode
+            assert len(requests) == before + 1, "Connection probe retried or executed a follow-up tool"
+        try:
+            service.test_connection(config.model_copy(update={"provider": ModelProvider.QWEN}))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Unsupported provider bypassed connection validation")
+
+
+def scenario_model_config_api_validation_and_persistence() -> None:
+    import httpx
+    from unittest.mock import patch
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from sqlmodel import Session, create_engine, select
+    from app.api.models import router
+    from app.api.middleware.authentication import ApiAuthenticationMiddleware
+    from app.db.models import ModelConfigRecord
+    from app.db.session import get_session
+    from app.services.model_config_service import ModelConfigService
+    from app.services.model_service import ModelService
+
+    with TemporaryDirectory() as tmp:
+        engine = create_engine(f"sqlite:///{Path(tmp) / 'model-api.db'}", connect_args={"check_same_thread": False})
+        ModelConfigRecord.__table__.create(engine)
+        app = FastAPI()
+        app.include_router(router)
+        app.add_middleware(ApiAuthenticationMiddleware)
+        def sessions():
+            with Session(engine) as session:
+                yield session
+        app.dependency_overrides[get_session] = sessions
+        base = {"base_url": "https://model.invalid", "api_key": "evaluation-key", "model_name": "chosen-model", "temperature": 0}
+        with patch.object(ModelService, "encrypt_api_key", return_value=("evaluation", "cipher")), \
+             patch.object(ModelService, "decrypt_api_key", return_value=SecretStr("evaluation-key")), \
+             patch("app.api.middleware.authentication.is_request_authorized", side_effect=lambda headers: headers.get("authorization") == "Bearer qa-token"), \
+             TestClient(app) as client:
+            assert client.post("/api/model-configs/test", json=base).status_code == 401
+            client.headers["Authorization"] = "Bearer qa-token"
+            created = client.post("/api/model-configs", json=base)
+            assert created.status_code == 201, created.text
+            record_id = created.json()["id"]
+            assert created.json()["temperature"] == 0 and created.json()["model_name"] == "chosen-model"
+            assert "evaluation-key" not in created.text and "cipher" not in created.text
+            updated = client.put(f"/api/model-configs/{record_id}", json={"model_name": "edited-model", "temperature": 0})
+            assert updated.status_code == 200 and updated.json()["model_name"] == "edited-model"
+            assert client.get(f"/api/model-configs/{record_id}").json()["temperature"] == 0
+            assert client.delete(f"/api/model-configs/{record_id}").status_code == 409
+            for field, values in [("temperature", [(-0.001, 422), (0, 201), (0.001, 201), (0.999, 201), (1, 201), (1.001, 422)]),
+                                  ("timeout_seconds", [(-1, 422), (0, 422), (1, 201), (2, 201)]),
+                                  ("max_tokens", [(-1, 422), (0, 422), (1, 201), (2, 201)])]:
+                for value, status in values:
+                    response = client.post("/api/model-configs", json={**base, field: value})
+                    assert response.status_code == status, (field, value, response.text)
+                    response = client.put(f"/api/model-configs/{record_id}", json={field: value})
+                    assert response.status_code == (200 if status == 201 else status)
+                    with patch.object(ModelService, "test_connection", return_value=True):
+                        response = client.post("/api/model-configs/test", json={**base, field: value, "provider": "anthropic"})
+                        assert response.status_code == (200 if status == 201 else status)
+            for provider in ModelProvider:
+                if provider in {ModelProvider.ANTHROPIC, ModelProvider.OPENAI_RESPONSES, ModelProvider.OPENAI_COMPATIBLE}:
+                    continue
+                for path in ["/api/model-configs", "/api/model-configs/discover", "/api/model-configs/test"]:
+                    assert client.post(path, json={**base, "provider": provider.value}).status_code == 422
+                assert client.put(f"/api/model-configs/{record_id}", json={"provider": provider.value}).status_code == 422
+            for protocol in ["openai_compatible", "openai_responses"]:
+                created_protocol = client.post("/api/model-configs", json={**base, "provider": protocol})
+                assert created_protocol.status_code == 201
+                protocol_id = created_protocol.json()["id"]
+                assert client.get(f"/api/model-configs/{protocol_id}").json()["provider"] == protocol
+                assert client.put(f"/api/model-configs/{protocol_id}", json={"model_name": "switched-model", "temperature": 0}).status_code == 200
+                with patch.object(ModelService, "test_connection", return_value=True) as tested_protocol:
+                    assert client.post("/api/model-configs/test", json={**base, "provider": protocol, "api_key": None, "config_id": protocol_id}).json()["success"]
+                    assert tested_protocol.call_args.args[0].provider.value == protocol
+                    assert tested_protocol.call_args.args[0].temperature == 0
+                assert client.delete(f"/api/model-configs/{protocol_id}").status_code == 204
+            for invalid in ["file:///tmp/model", "not-a-url", "https://user:private-value@model.invalid"]:
+                response = client.post("/api/model-configs", json={**base, "base_url": invalid})
+                assert response.status_code == 400 and "private-value" not in response.text
+            assert client.post("/api/model-configs", json={**base, "api_key": " "}).status_code == 400
+            # Empty legacy defaults remain editable. No model is invented during migration/editing.
+            assert client.put(f"/api/model-configs/{record_id}", json={"model_name": ""}).status_code == 200
+            for name in ["", " "]:
+                response = client.post("/api/model-configs/test", json={**base, "model_name": name})
+                assert response.status_code in {400, 422}
+            tested = []
+            def probe(self, config):
+                tested.append(config)
+                return True
+            with patch.object(ModelService, "test_connection", probe):
+                response = client.post("/api/model-configs/test", json={**base, "api_key": None, "config_id": record_id, "provider": "anthropic"})
+                assert response.json()["success"] is True
+                assert tested[-1].api_key.get_secret_value() == "evaluation-key"
+                assert tested[-1].model_name == "chosen-model" and tested[-1].temperature == 0
+                assert client.post("/api/model-configs/test", json={**base, "api_key": None, "config_id": 99999, "provider": "anthropic"}).status_code == 404
+                assert client.post("/api/model-configs/test", json={**base, "api_key": None, "provider": "anthropic"}).status_code == 400
+            # A healthy catalog cannot turn a broken generation endpoint into a successful test.
+            real_client = httpx.Client
+            with patch("app.services.model_service.httpx.Client", side_effect=lambda **kwargs: real_client(transport=httpx.MockTransport(lambda request: httpx.Response(200, json={"data": [{"id": "chosen-model"}]})), **kwargs)), \
+                 patch.object(ModelService, "test_connection", return_value=False):
+                assert client.post("/api/model-configs/discover", json=base).json()["models"] == ["chosen-model"]
+                assert client.post("/api/model-configs/test", json={**base, "provider": "anthropic"}).json()["success"] is False
+            with Session(engine) as session:
+                record = session.get(ModelConfigRecord, record_id)
+                assert record.model_name == "" and record.temperature == 1
+                for provider in [ModelProvider.QWEN, ModelProvider.GOOGLE_GEMINI]:
+                    try:
+                        ModelConfigService().create(session, {**base, "provider": provider})
+                    except ValueError:
+                        session.rollback()
+                    else:
+                        raise AssertionError("Service accepted an unsupported provider")
+                assert session.exec(select(ModelConfigRecord).where(ModelConfigRecord.provider != "anthropic")).all() == []
+        engine.dispose()
+
+
+def scenario_model_settings_hook_regressions() -> None:
+    import subprocess
+    javascript = r'''
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const vm = require('node:vm')
+const ts = require('./web/node_modules/typescript')
+const compile = path => ts.transpileModule(fs.readFileSync(path, 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText
+const tick = async () => { for (let i = 0; i < 4; i++) await new Promise(resolve => setImmediate(resolve)) }
+const saved = { id: 7, name: 'existing', provider: 'anthropic', baseUrl: 'https://model.invalid', apiKeyMasked: '***', modelName: 'existing-model', temperature: 0, timeoutSeconds: 30, maxTokens: 1024, description: '', isDefault: true }
+let cursor = 0, first = true
+const slots = [], effects = [], creates = [], updates = [], tests = [], discoveries = [], selections = []
+let resolveDiscovery, resolveTest
+const mocks = {
+  react: {
+    useState(initial) {
+      const i = cursor++
+      if (first) slots[i] = initial
+      return [slots[i], value => { slots[i] = typeof value === 'function' ? value(slots[i]) : value }]
+    },
+    useRef(initial) { const i = cursor++; if (first) slots[i] = { current: initial }; return slots[i] },
+    useCallback(fn) { return fn },
+    useEffect(fn) { if (first) effects.push(fn) },
+  },
+  '../../hooks/useAppearance': { useAppearance: () => ({ t: key => key }) },
+  '../../types/modelProviderPresets': { modelProviderPresets: [{ provider: 'anthropic', baseUrl: '', modelName: '' }] },
+  '../../api': {
+    getModelConfigs: async () => [saved],
+    createModelConfig: async payload => { creates.push(payload); return { ...saved, ...payload } },
+    updateModelConfig: async (id, payload) => { updates.push({ id, payload }); return { ...saved, ...payload } },
+    deleteModelConfig: async () => undefined,
+    setDefaultModelConfig: async () => saved,
+    discoverModelConfigModels: payload => { discoveries.push(payload); return new Promise(resolve => { resolveDiscovery = resolve }) },
+    testModelConfig: payload => { tests.push(payload); return new Promise(resolve => { resolveTest = resolve }) },
+  },
+}
+const context = { exports: {}, require: name => { assert.ok(mocks[name], name); return mocks[name] }, window: { dispatchEvent() {} }, Event: class {} }
+vm.runInNewContext(compile('web/src/components/settings/useModelSettings.ts'), context)
+const render = () => { cursor = 0; const hook = context.exports.useModelSettings({ onModelOptionsChange() {}, onSelectedModelChange: model => selections.push(model) }); first = false; return hook }
+const submit = () => render().save({ preventDefault() {} })
+;(async () => {
+  render()
+  const cleanup = effects.map(effect => effect()).filter(Boolean)
+  await tick()
+  render().startEdit(saved)
+  assert.equal(render().modelForm.modelName, 'existing-model')
+  await submit()
+  assert.equal(updates[0].payload.modelName, 'existing-model', 'Editing erased default model')
+  assert.equal(updates[0].payload.temperature, 0, 'Zero temperature was replaced')
+  assert.equal(updates[0].payload.apiKey, undefined, 'Blank edit overwrote saved key')
+  assert.equal(selections.at(-1), 'existing-model')
+
+  render().startCreate()
+  render().setModelForm({ ...render().modelForm, baseUrl: 'https://model.invalid', apiKey: 'evaluation-key', modelName: ' chosen-model ', temperature: '0', timeoutSeconds: '1', maxTokens: '1' })
+  await submit()
+  assert.equal(creates[0].modelName, 'chosen-model')
+  assert.equal(creates[0].temperature, 0)
+  assert.equal(creates[0].timeoutSeconds, 1)
+  assert.equal(creates[0].maxTokens, 1)
+  for (const [field, value] of [['temperature', '-0.001'], ['temperature', '1.001'], ['temperature', 'NaN'], ['temperature', ''], ['timeoutSeconds', '0'], ['timeoutSeconds', '-1'], ['maxTokens', '0'], ['maxTokens', '1.5']]) {
+    render().startEdit(saved)
+    render().setModelForm({ ...render().modelForm, [field]: value })
+    const before = updates.length
+    await submit()
+    assert.equal(updates.length, before, `Invalid ${field} saved`)
+    assert.equal(render().error, 'settings.invalidModelParameters')
+  }
+  render().startEdit(saved)
+  const testing = render().test()
+  assert.equal(tests.length, 1)
+  assert.equal(discoveries.length, 0, 'Connection testing only fetched catalog')
+  assert.equal(tests[0].configId, saved.id)
+  assert.equal(tests[0].modelName, 'existing-model')
+  assert.equal(tests[0].temperature, 0)
+  await render().test()
+  assert.equal(tests.length, 1, 'Double click repeated billable request')
+  resolveTest({ success: false, message: 'failed' }); await testing
+  assert.equal(render().error, 'settings.modelTestFailed')
+  assert.equal(render().testResult, null)
+  const successful = render().test()
+  resolveTest({ success: true }); await successful
+  assert.equal(render().testResult, 'settings.modelTestSucceeded')
+
+  const outdated = render().test()
+  render().updateConnectionField({ baseUrl: 'https://other.invalid' })
+  resolveTest({ success: true }); await outdated
+  assert.equal(render().testResult, null, 'Old endpoint test was shown for new configuration')
+  render().startEdit(saved)
+  const discovery = render().discover()
+  render().updateConnectionField({ apiKey: 'changed-key' })
+  resolveDiscovery({ models: ['wrong-old-model'] }); await discovery
+  assert.ok(!render().discoveredModels.includes('wrong-old-model'))
+  render().startEdit(saved)
+  const latest = render().discover()
+  resolveDiscovery({ models: ['replacement-model'] }); await latest
+  assert.equal(render().modelForm.modelName, 'replacement-model')
+  await submit()
+  assert.equal(updates.at(-1).payload.modelName, 'replacement-model')
+  render().startEdit({ ...saved, modelName: '' })
+  await render().test()
+  assert.equal(render().error, 'settings.modelRequiredForTest')
+  await submit()
+  assert.equal(updates.at(-1).payload.modelName, '', 'Empty legacy selection gained an invented default')
+  render().startEdit(saved)
+  render().handleProviderChange('openai_responses')
+  assert.equal(render().modelForm.baseUrl, saved.baseUrl, 'Protocol switch discarded the relay address')
+  assert.equal(render().modelForm.provider, 'openai_responses')
+  assert.equal(render().modelForm.modelName, '')
+  for (const close of cleanup) close()
+
+  const calls = []
+  const api = { exports: {}, require: name => {
+    if (name === './client') return { requestJson: async (path, init) => { calls.push({ path, body: JSON.parse(init.body) }); return {} } }
+    if (name === './mappers') return { mapTimestamps: () => ({}) }
+    throw new Error(name)
+  } }
+  vm.runInNewContext(compile('web/src/api/modelConfigs.ts'), api)
+  await api.exports.testModelConfig({ configId: 7, provider: 'anthropic', baseUrl: saved.baseUrl, apiKey: '', modelName: 'chosen-model', temperature: 0, timeoutSeconds: 30, maxTokens: 1024 })
+  assert.equal(calls[0].path, '/api/model-configs/test')
+  assert.equal(calls[0].body.config_id, 7)
+  assert.equal(calls[0].body.temperature, 0)
+  assert.ok(!('api_key' in calls[0].body))
+})().catch(error => { console.error(error); process.exitCode = 1 })
+'''
+    result = subprocess.run(["node", "-e", javascript], cwd=REPO_ROOT, capture_output=True, text=True, timeout=20)
+    assert result.returncode == 0, result.stderr
+
+
+def scenario_openai_wire_protocols() -> None:
+    import httpx
+    from app.core.llm.factory import build_llm_provider
+    from app.core.llm.providers.openai_chat import OpenAIChatProvider
+    from app.core.llm.providers.openai_responses import OpenAIResponsesProvider
+    from app.core.llm.retry import ModelStreamInterrupted, is_retryable_model_error
+    from app.core.llm.types import LLMCompletionRequest
+    from app.core.tool.schema import LLMToolChoice
+
+    tool = LLMToolDefinition(name="connection_probe", description="Probe", input_schema={"type": "object"})
+    call = {"type": "function_call", "id": "item-1", "call_id": "call-1", "name": tool.name, "arguments": '{"value":"OK"}'}
+    request = LLMCompletionRequest(messages=[LLMMessage(role="system", content="System instructions"), LLMMessage(role="user", content="Probe")],
+                                   tools=[tool], tool_choice=LLMToolChoice(name=tool.name), temperature=0, max_tokens=32)
+    def sse(events, done=False):
+        body = ": keepalive\r\n\r\n" + "".join("data: " + json.dumps(e) + "\r\n\r\n" for e in events)
+        return (body + ("data: [DONE]\r\n\r\n" if done else "")).encode()
+    def chat_events(reason="stop", arguments='{"value":"OK"}'):
+        return [
+            {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "call-1", "function": {"name": tool.name, "arguments": arguments[:7]}}]}}]},
+            {"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": arguments[7:]}}]}, "finish_reason": reason}]},
+            {"choices": [], "usage": {"prompt_tokens": 9, "completion_tokens": 3, "prompt_tokens_details": {"cached_tokens": 2}}},
+        ]
+    def response_events(item=None, output=True):
+        item = item or call
+        return [
+            {"type": "response.output_item.added", "output_index": 0, "item": {**item, "arguments": ""}},
+            {"type": "response.function_call_arguments.delta", "output_index": 0, "delta": item["arguments"][:7]},
+            {"type": "response.function_call_arguments.delta", "output_index": 0, "delta": item["arguments"][7:]},
+            {"type": "response.output_item.done", "output_index": 0, "item": item},
+            {"type": "response.completed", "response": {"status": "completed", **({"output": [item]} if output else {}),
+              "usage": {"input_tokens": 9, "output_tokens": 3, "input_tokens_details": {"cached_tokens": 2}}}},
+        ]
+    variants = [(ModelProvider.OPENAI_COMPATIBLE, OpenAIChatProvider, chat_events(), True, "/v1/chat/completions"),
+                (ModelProvider.OPENAI_RESPONSES, OpenAIResponsesProvider, response_events(), False, "/v1/responses")]
+    for protocol, provider_class, events, done, path in variants:
+        config = model_config().model_copy(update={"provider": protocol, "base_url": "https://model.invalid/v1", "temperature": 0})
+        assert isinstance(build_llm_provider(config), provider_class)
+        captured = []
+        def respond(http_request):
+            captured.append(json.loads(http_request.content))
+            assert http_request.url.path == path
+            assert http_request.headers["authorization"] == "Bearer not-used"
+            return httpx.Response(200, content=sse(events, done))
+        provider = provider_class(transport=httpx.MockTransport(respond))
+        response = provider.complete(config=config, request=request)
+        assert response.finish_reason == "tool_use" and len(response.tool_calls) == 1
+        assert response.tool_calls[0].id == "call-1" and response.tool_calls[0].arguments == {"value": "OK"}
+        assert captured[0]["temperature"] == 0 and captured[0]["model"] == config.model_name
+        assert captured[0]["max_tokens" if done else "max_output_tokens"] == 32
+        assert len(captured) == 1, "Provider must not own retries"
+        assert response.usage and response.usage.total_tokens == 12 and response.usage.cache_read_input_tokens == 2
+        # Transient stream failures keep the loop retry policy, without leaking vendor messages.
+        for code, retryable in [("overloaded_error", True), ("rate_limit_error", True), ("insufficient_quota", False), ("authentication_error", False)]:
+            error_body = {"code": code, "message": "private-upstream-value"}
+            failed_event = {"error": error_body} if done else {"type": "response.failed", "response": {"error": error_body}}
+            try:
+                provider_class(transport=httpx.MockTransport(lambda _: httpx.Response(200, content=sse([failed_event])))).complete(config=config, request=request)
+            except RuntimeError as exc:
+                assert is_retryable_model_error(exc) is retryable
+                assert "private-upstream-value" not in str(exc)
+            else:
+                raise AssertionError("Failed stream accepted")
+        try:
+            quota_transport = httpx.MockTransport(lambda _: httpx.Response(429, json={
+                "error": {"code": "insufficient_quota", "message": "private-upstream-value"},
+            }))
+            provider_class(transport=quota_transport).complete(config=config, request=request)
+        except RuntimeError as exc:
+            assert not is_retryable_model_error(exc) and "private-upstream-value" not in str(exc)
+        else:
+            raise AssertionError("Quota failure accepted")
+        # Real tool history must survive the next round, including Unicode and the original call ID.
+        history = LLMCompletionRequest(messages=[LLMMessage(role="assistant", content="", tool_calls=response.tool_calls),
+             LLMMessage(role="tool", content="操作结果", tool_call_id="call-1"), LLMMessage(role="user", content="Continue")],
+             json_mode=True, json_schema={"type": "object"})
+        provider.complete(config=config, request=history)
+        body = captured[-1]
+        if done:
+            assert body["messages"][0]["tool_calls"][0]["id"] == "call-1"
+            assert body["messages"][1]["tool_call_id"] == "call-1"
+            assert body["response_format"]["type"] == "json_schema"
+        else:
+            assert body["input"][0]["call_id"] == body["input"][1]["call_id"] == "call-1"
+            assert body["input"][1]["output"] == "操作结果" and body["store"] is False
+            assert body["text"]["format"]["type"] == "json_schema"
+        for suffix in ["", "/v1/", path, "/v1/models"]:
+            provider.complete(config=config.model_copy(update={"base_url": "https://model.invalid" + suffix}), request=request)
+        for status in [401, 403, 404, 408, 429, 500, 502, 503]:
+            failing = provider_class(transport=httpx.MockTransport(lambda _: httpx.Response(status, json={"error": "not-used"})))
+            try:
+                failing.complete(config=config, request=request)
+            except Exception as exc:
+                assert getattr(exc, "status_code", None) == status and "not-used" not in str(exc)
+                assert is_retryable_model_error(exc) == (status not in {401, 403, 404})
+            else:
+                raise AssertionError("Failed HTTP request accepted")
+        def timeout(http_request):
+            raise httpx.ReadTimeout("synthetic timeout", request=http_request)
+        try:
+            provider_class(transport=httpx.MockTransport(timeout)).complete(config=config, request=request)
+        except httpx.ReadTimeout:
+            pass
+        else:
+            raise AssertionError("Timeout accepted")
+        malformed = [b"", b"data: [DONE]\n\n", b"data: malformed\n\n", sse(events[:-1], False)]
+        if done:
+            malformed.extend([sse(chat_events(arguments="[]"), True), sse(chat_events(reason="length"), True),
+                              sse(chat_events(arguments="{"), True), sse([{"error": {"code": "failure"}}], True)])
+        else:
+            malformed.extend([sse(response_events({**call, "arguments": "[]"})),
+                              sse(response_events({**call, "call_id": ""})),
+                              sse(response_events({**call, "arguments": "{"})),
+                              sse([{"type": "response.incomplete"}]), sse([{"type": "response.failed"}]),
+                              sse([{"type": "error"}])])
+        for body in malformed:
+            try:
+                provider_class(transport=httpx.MockTransport(lambda _: httpx.Response(200, content=body))).complete(config=config, request=request)
+            except (ValueError, RuntimeError):
+                pass
+            else:
+                raise AssertionError("Malformed or truncated stream accepted")
+        # Zero, one and multiple calls, with duplicate IDs rejected before dispatch.
+        if done:
+            many_events = [{"choices": [{"delta": {"tool_calls": [
+                {"index": index, "id": f"call-{index}", "function": {"name": tool.name, "arguments": '{"value":"OK"}'}}
+                for index in range(2)]}, "finish_reason": "tool_calls"}]}]
+            text_events = [{"choices": [{"delta": {"content": "中😀"}, "finish_reason": "stop"}]}]
+        else:
+            many_events = [{"type": "response.completed", "response": {"status": "completed", "output": [
+                {**call, "id": f"item-{index}", "call_id": f"call-{index}"} for index in range(2)]}}]
+            text_events = [{"type": "response.output_text.delta", "delta": "中😀"}, {"type": "response.completed", "response": {"status": "completed"}}]
+        multiple = provider_class(transport=httpx.MockTransport(lambda _: httpx.Response(200, content=sse(many_events, done)))).complete(config=config, request=request)
+        assert len(multiple.tool_calls) == 2 and {c.id for c in multiple.tool_calls} == {"call-0", "call-1"}
+        duplicate_body = sse(many_events, done).replace(b'call-1', b'call-0')
+        try:
+            provider_class(transport=httpx.MockTransport(lambda _: httpx.Response(200, content=duplicate_body))).complete(config=config, request=request)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Duplicate tool ID accepted")
+        class FragmentedText(httpx.SyncByteStream):
+            def __iter__(self):
+                data = sse(text_events, done)
+                for offset in range(0, len(data), 3):
+                    yield data[offset:offset + 3]
+        text_response = provider_class(transport=httpx.MockTransport(lambda _: httpx.Response(200, stream=FragmentedText()))).complete(config=config, request=request)
+        assert text_response.text == "中😀" and text_response.tool_calls == [] and text_response.finish_reason == "end_turn"
+        preview_events = json.loads(json.dumps(events).replace('connection_probe', 'execute_command'))
+        chunks = list(provider_class(transport=httpx.MockTransport(lambda _: httpx.Response(200, content=sse(preview_events, done)))).stream_complete(config=config, request=request))
+        assert any(chunk.tool_call_preview for chunk in chunks) and len(chunks[-1].tool_calls) == 1
+        # Closing a partially consumed stream must close its transport, without releasing tool calls.
+        class Stream(httpx.SyncByteStream):
+            closed = False
+            def __iter__(self):
+                yield sse([{"choices": [{"delta": {"content": "First"}}]}] if done else [{"type": "response.output_text.delta", "delta": "First"}])
+                raise AssertionError("Cancellation consumed further data")
+            def close(self):
+                self.closed = True
+        stream = Stream()
+        generator = provider_class(transport=httpx.MockTransport(lambda _: httpx.Response(200, stream=stream))).stream_complete(config=config, request=request)
+        assert next(generator).delta == "First"
+        generator.close()
+        assert stream.closed
+    # Relays can omit completed.output. The item-done event still releases one validated call.
+    config = model_config().model_copy(update={"provider": ModelProvider.OPENAI_RESPONSES})
+    result = OpenAIResponsesProvider(transport=httpx.MockTransport(lambda _: httpx.Response(200, content=sse(response_events(output=False))))).complete(config=config, request=request)
+    assert len(result.tool_calls) == 1
+
+
+def scenario_openai_protocol_approval_roundtrip() -> None:
+    import httpx
+    from unittest.mock import patch
+    from app.core.llm.providers.openai_chat import OpenAIChatProvider
+    from app.core.llm.providers.openai_responses import OpenAIResponsesProvider
+
+    class ApprovedTool(DummyTool):
+        def needs_approval(self, args):
+            return "ask", "operator must approve"
+
+    for protocol, provider_class in [(ModelProvider.OPENAI_COMPATIBLE, OpenAIChatProvider), (ModelProvider.OPENAI_RESPONSES, OpenAIResponsesProvider)]:
+        tool = ApprovedTool()
+        state = loop_state("protocol-approval-" + protocol.value)
+        state.context.model_config = state.context.model_config.model_copy(update={"provider": protocol})
+        requests = []
+        def respond(http_request):
+            body = json.loads(http_request.content)
+            requests.append(body)
+            if len(requests) == 1:
+                assert tool.calls == 0
+                if protocol == ModelProvider.OPENAI_COMPATIBLE:
+                    events = [{"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "approval-call", "function": {"name": "dummy", "arguments": "{}"}}]}, "finish_reason": "stop"}]}]
+                else:
+                    events = [{"type": "response.completed", "response": {"status": "completed", "output": [{"type": "function_call", "call_id": "approval-call", "name": "dummy", "arguments": "{}"}]}}]
+            else:
+                assert tool.calls == 1 and len(requests) == 2
+                if protocol == ModelProvider.OPENAI_COMPATIBLE:
+                    assert any(m.get("tool_call_id") == "approval-call" for m in body["messages"])
+                    events = [{"choices": [{"delta": {"content": "已验证结果。"}, "finish_reason": "stop"}]}]
+                else:
+                    assert any(m.get("type") == "function_call_output" and m["call_id"] == "approval-call" for m in body["input"])
+                    events = [{"type": "response.output_text.delta", "delta": "已验证结果。"}, {"type": "response.completed", "response": {"status": "completed"}}]
+            stream = "".join("data: " + json.dumps(event) + "\n\n" for event in events)
+            if protocol == ModelProvider.OPENAI_COMPATIBLE:
+                stream += "data: [DONE]\n\n"
+            return httpx.Response(200, text=stream)
+        provider = provider_class(transport=httpx.MockTransport(respond))
+        with patch.object(agent_loop_module, "build_llm_provider", return_value=provider):
+            loop = AgentLoop(tools=[tool])
+            list(loop.run(state))
+            assert state.phase == "approving" and tool.calls == 0 and len(requests) == 1
+            list(loop.resume_with_approval(state, approved=True))
+        assert state.phase == "completed" and state.summary == "已验证结果。"
+        assert tool.calls == 1 and len(requests) == 2
+
+
 def main() -> int:
     scenarios: list[tuple[str, Callable[[], None]]] = [
+        ("openai_protocol_approval_roundtrip", scenario_openai_protocol_approval_roundtrip),
+        ("openai_wire_protocols", scenario_openai_wire_protocols),
+        ("model_settings_hook_regressions", scenario_model_settings_hook_regressions),
+        ("model_connection_stream_and_tools", scenario_model_connection_stream_and_tools),
+        ("model_config_api_validation_and_persistence", scenario_model_config_api_validation_and_persistence),
         ("knowledge_versions_incremental_recovery", scenario_knowledge_versions_incremental_recovery),
         ("knowledge_automatic_replanning", scenario_knowledge_automatic_replanning),
         ("background_knowledge_files", scenario_background_knowledge_files),
@@ -1356,7 +1868,7 @@ def main() -> int:
         ("removed_discovery_mode_keeps_history_readable", scenario_removed_discovery_mode_keeps_history_readable),
         ("prompt_composition_preserves_boundaries", scenario_prompt_composition_preserves_boundaries),
         ("auxiliary_generation_uses_default_model", scenario_auxiliary_generation_uses_default_model),
-        ("cc_switch_is_the_only_active_provider", scenario_cc_switch_is_the_only_active_provider),
+        ("supported_model_protocols", scenario_supported_model_protocols),
         ("followup_resume_and_hidden_reasoning", scenario_followup_resume_and_hidden_reasoning),
         ("runtime_steering_preempts_unstarted_tool", scenario_runtime_steering_preempts_unstarted_tool),
         ("tool_failure_can_be_recovered", scenario_tool_failure_can_be_recovered),

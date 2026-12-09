@@ -16,9 +16,10 @@ export type ModelConfigPayload = {
 }
 
 export type ModelConnectionTestPayload = {
+  configId?: number
   provider: string
   baseUrl: string
-  apiKey: string
+  apiKey?: string
   modelName: string
   timeoutSeconds: number
   temperature: number
@@ -74,9 +75,10 @@ type ModelConfigRequest = {
 }
 
 type ModelConnectionTestRequest = {
+  config_id?: number
   provider: string
   base_url: string
-  api_key: string
+  api_key?: string
   model_name: string
   timeout_seconds: number
   temperature: number
@@ -110,9 +112,10 @@ function toModelConfigRequest(payload: ModelConfigPayload): ModelConfigRequest {
 
 function toConnectionTestRequest(payload: ModelConnectionTestPayload): ModelConnectionTestRequest {
   return {
+    config_id: payload.configId,
     provider: payload.provider,
     base_url: payload.baseUrl,
-    api_key: payload.apiKey,
+    api_key: payload.apiKey || undefined,
     model_name: payload.modelName,
     timeout_seconds: payload.timeoutSeconds,
     temperature: payload.temperature,
