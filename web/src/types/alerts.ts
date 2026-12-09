@@ -11,6 +11,7 @@ export type Alert = {
   title: string
   message: string
   status: AlertStatus
+  isRead: boolean
   createdAt: string
   updatedAt: string
 }
@@ -25,6 +26,12 @@ export type ScheduledJob = {
   intervalSeconds: number
   enabled: boolean
   lastRunAt: string | null
+  runStatus: string
+  runtimeId: string | null
+  conversationId: string | null
+  operationId: string | null
+  lastFinishedAt: string | null
+  lastError: string
   createdAt: string
   updatedAt: string
 }

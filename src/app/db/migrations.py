@@ -15,9 +15,25 @@ from app.utils.file_store import atomic_write_json
 from app.utils.secure_storage import ensure_private_directory, ensure_private_file
 
 
-CURRENT_SCHEMA_VERSION = 5
+CURRENT_SCHEMA_VERSION = 6
 SCHEMA_VERSION_TABLE = "app_schema_version"
 BACKUP_RETENTION = 5
+
+
+def apply_reliability_migration(engine: Engine) -> None:
+    migration = Path(__file__).with_name("migration_sql") / "006_scheduler_alert_reliability.sql"
+    with engine.begin() as connection:
+        for statement in migration.read_text(encoding="utf-8").split(";"):
+            statement = statement.strip()
+            if not statement:
+                continue
+            if statement.startswith("ALTER TABLE"):
+                words = statement.split()
+                table, column = words[2], words[5]
+                existing = {row[1] for row in connection.exec_driver_sql(f"PRAGMA table_info({table})")}
+                if column in existing:
+                    continue
+            connection.execute(text(statement))
 
 
 def _sha256(path: Path) -> str:

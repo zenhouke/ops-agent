@@ -1352,8 +1352,539 @@ def scenario_context_usage_is_not_cumulative() -> None:
     assert refreshed.cache_write_tokens == 1000 and refreshed.token_usage.total_tokens == 200000
 
 
+def scenario_scheduler_leases_and_waiting_results() -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from datetime import timedelta
+    from unittest.mock import MagicMock, patch
+    from sqlalchemy import text
+    from sqlmodel import SQLModel
+    from app.db.models import ScheduledJob
+    from app.db.repositories.scheduler import SchedulerRepository
+    from app.services.scheduler_service import SchedulerService
+    from app.services.scheduled_run_service import ScheduledRunInterrupted, ScheduledRunService
+    from app.services.scheduler_job_service import SchedulerJobService, ScheduledJobConflict
+    import app.db.repositories.scheduler as repository
+    import app.services.scheduled_run_service as run_module
+
+    with TemporaryDirectory() as directory:
+        db = create_engine(f"sqlite:///{directory}/scheduler.db", connect_args={"check_same_thread": False})
+        SQLModel.metadata.create_all(db)
+        with Session(db) as session:
+            job = ScheduledJob(name="lease regression", asset_id=7, prompt="inspect", interval_seconds=60)
+            session.add(job)
+            session.commit()
+            job_id = job.id
+        assert job_id is not None
+        leases = SchedulerRepository(1, database=db)
+        clock = datetime(2026, 12, 1, tzinfo=UTC)
+        with patch.object(repository, "datetime") as dates:
+            dates.now.return_value = clock
+            owner = leases.claim(job_id)
+            assert owner is not None and leases.claim(job_id) is None
+            assert leases.renew(job_id, owner)
+            assert leases.associate(job_id, owner, conversation_id="conversation", runtime_id="runtime")
+            for offset, expected in [(-0.001, True), (0, False), (0.001, False)]:
+                dates.now.return_value = clock + timedelta(seconds=1 + offset)
+                assert leases.mark_running(job_id, owner) is expected
+            # Expiry does not allow a second worker to replay the old invocation.
+            assert leases.claim(job_id) is None
+            leases.interrupt_expired()
+            record = leases.get(job_id)
+            assert record.run_status == "interrupted" and not record.enabled and record.runtime_id == "runtime"
+            assert not leases.renew(job_id, owner)
+            assert record.lease_owner == owner
+            assert not leases.set_status(job_id, owner, "succeeded")
+            assert not leases.finish(job_id, owner, status="succeeded")
+            assert leases.claim(job_id) is None
+            console_cancel = MagicMock()
+            cancelling = SchedulerService(console_service=console_cancel, terminal_service=MagicMock(), conversation_factory=MagicMock())
+            cancelling._runs = ScheduledRunService(cancelling, leases)
+            cancelling._runs.cancel(job_id, "different-owner")
+            console_cancel.runtime_manager.cancel.assert_not_called()
+            cancelling._runs.cancel(job_id, owner)
+            console_cancel.runtime_manager.cancel.assert_called_once()
+            with Session(db) as session:
+                try:
+                    SchedulerJobService().delete(session, job_id)
+                except ScheduledJobConflict:
+                    session.rollback()
+                else:
+                    raise AssertionError("Expired worker lost deletion protection before exiting")
+            assert leases.finish(job_id, owner, status="interrupted")
+        with Session(db) as session:
+            record = session.get(ScheduledJob, job_id)
+            record.enabled = True
+            session.add(record)
+            session.commit()
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            owners = list(pool.map(lambda _: leases.claim(job_id), range(8)))
+        live_owner = next(item for item in owners if item)
+        assert sum(item is not None for item in owners) == 1
+        console = MagicMock()
+        console.resolve_model_config.return_value = SimpleNamespace(model_name="mock")
+        console.stream_run.side_effect = lambda **_: iter([{"runtimeId": "runtime-new", "kind": "context_status"}])
+        conversations = MagicMock()
+        conversations.create_conversation.return_value = SimpleNamespace(id="conversation-new")
+        with patch.object(repository, "engine", db), patch.object(run_module, "engine", db), patch.object(run_module, "get_alert_service", return_value=MagicMock()):
+            scheduler = SchedulerService(console_service=console, terminal_service=MagicMock(), conversation_factory=lambda: conversations)
+            scheduler._leases = leases
+            scheduler._runs = ScheduledRunService(scheduler, leases)
+            with patch.object(scheduler._runs, "start") as start:
+                try:
+                    scheduler._run_claimed_job_sync(job_id, "old-owner", threading.Event())
+                except ScheduledRunInterrupted:
+                    pass
+                else:
+                    raise AssertionError("Stale owner executed a job")
+                start.assert_not_called()
+            console.runtime_manager.get_snapshot.return_value = {"status": "waiting_terminal_approval"}
+            assert scheduler._run_claimed_job_sync(job_id, live_owner, threading.Event()) == "waiting_approval"
+            assert leases.set_status(job_id, live_owner, "waiting_approval")
+            assert leases.claim(job_id) is None
+            assert leases.get(job_id).runtime_id == "runtime-new"
+            for phase, expected in [("approving", "waiting_approval"), ("waiting_user_input", "waiting_input"),
+                                    ("executing", "resuming"), ("completed", "succeeded"), ("failed", "failed")]:
+                console.runtime_manager.get_snapshot.return_value = {"status": phase}
+                assert scheduler._runs.refresh(job_id) == expected
+            console.runtime_manager.get_snapshot.side_effect = ValueError("missing")
+            try:
+                scheduler._runs.refresh(job_id)
+            except ScheduledRunInterrupted:
+                pass
+            else:
+                raise AssertionError("Missing runtime was treated as success")
+            console.runtime_manager.get_snapshot.side_effect = None
+            with patch("app.services.scheduler_job_service.get_asset_record", return_value=object()):
+                service = SchedulerJobService()
+                for action in [lambda session: service.update(session, job_id, {"prompt": "changed"}),
+                               lambda session: service.delete(session, job_id)]:
+                    with Session(db) as session:
+                        try:
+                            action(session)
+                        except ScheduledJobConflict:
+                            session.rollback()
+                        else:
+                            raise AssertionError("Active job was edited or deleted")
+                with Session(db) as session:
+                    assert not service.update(session, job_id, {"enabled": False}).enabled
+                assert leases.renew(job_id, live_owner), "Disabling scheduling lost the current run"
+            assert leases.finish(job_id, live_owner, status="succeeded")
+            assert leases.get(job_id).run_status == "succeeded"
+            with Session(db) as session:
+                organization_job = ScheduledJob(name="organization", asset_id=0, instance_id=1, organization="org", prompt="inspect")
+                session.add(organization_job)
+                session.commit()
+                organization_id = organization_job.id
+            assert organization_id is not None
+            organization_owner = leases.claim(organization_id)
+            assert organization_owner
+            operation = {"id": "op-regression", "status": "partial", "items": [{"runtimeId": "child-runtime", "status": "waiting_approval"}]}
+            operations = MagicMock()
+            operations.start.return_value = operation
+            operations.list.return_value = [operation]
+            operations.cancel.return_value = operation
+            with patch("app.services.operations_service.get_operations_service", return_value=operations):
+                assert scheduler._run_claimed_job_sync(organization_id, organization_owner, threading.Event()) == "resuming"
+                assert leases.get(organization_id).operation_id == "op-regression"
+                assert leases.claim(organization_id) is None
+                for child_status in ["waiting_approval", "waiting_input", "resuming"]:
+                    operation["items"][0]["status"] = child_status
+                    assert scheduler._runs.refresh(organization_id) == child_status
+                operation.update(status="completed", items=[{"runtimeId": "child-runtime", "status": "completed"}])
+                assert scheduler._runs.refresh(organization_id) == "succeeded"
+                operation.update(status="partial", items=[{"runtimeId": "child-runtime", "status": "failed"}])
+                assert scheduler._runs.refresh(organization_id) == "failed"
+                console.runtime_manager.cancel.reset_mock()
+                with db.begin() as connection:
+                    connection.execute(text("UPDATE scheduled_jobs SET lease_expires_at = :expired WHERE id = :id"),
+                                       {"expired": datetime(2000, 1, 1), "id": organization_id})
+                leases.interrupt_expired()
+                scheduler._runs.cancel(organization_id, organization_owner)
+                operations.cancel.assert_called_once_with("op-regression")
+                assert console.runtime_manager.cancel.call_args.args == ("child-runtime",)
+                # Restart also releases interrupted ownership if the process died during cancellation.
+                leases.interrupt_expired(recover=True)
+                assert leases.get(organization_id).lease_owner == ""
+            with Session(db) as session:
+                record = session.get(ScheduledJob, job_id)
+                record.enabled = True
+                session.add(record)
+                session.commit()
+            assert leases.claim(job_id)
+            leases.interrupt_expired(recover=True)
+            recovered = leases.get(job_id)
+            assert recovered.run_status == "interrupted" and not recovered.enabled
+            assert recovered.lease_owner == "" and recovered.lease_expires_at is None
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from app.api.scheduler import router
+        from app.db.session import get_session
+        http_app = FastAPI()
+        http_app.include_router(router)
+        def sessions():
+            with Session(db) as session:
+                yield session
+        http_app.dependency_overrides[get_session] = sessions
+        dispatch = MagicMock()
+        with patch("app.services.scheduler_job_service.get_asset_record", return_value=object()), \
+             patch("app.api.handlers.scheduler.get_scheduler_service", return_value=dispatch), TestClient(http_app) as client:
+            base = {"name": "API inspection", "asset_id": 7, "prompt": "inspect"}
+            for interval, expected in [(0, 400), (59, 400), (60, 201), (61, 201)]:
+                response = client.post("/api/scheduler/jobs", json={**base, "interval_seconds": interval})
+                assert response.status_code == expected
+            for invalid in [{"name": " "}, {"prompt": " "}, {"instance_id": 1}]:
+                assert client.post("/api/scheduler/jobs", json={**base, **invalid}).status_code == 400
+            assert client.get("/api/scheduler/jobs/99999").status_code == 404
+            response = client.get(f"/api/scheduler/jobs/{job_id}")
+            assert response.json()["run_status"] == "interrupted"
+            assert "runtime_id" in response.json() and "operation_id" in response.json()
+            assert client.post(f"/api/scheduler/jobs/{job_id}/trigger").status_code == 409
+            dispatch.submit_job.assert_not_called()
+            assert client.put(f"/api/scheduler/jobs/{job_id}", json={"enabled": True}).status_code == 200
+            dispatch.submit_job.return_value = False
+            assert client.post(f"/api/scheduler/jobs/{job_id}/trigger").status_code == 409
+            dispatch.submit_job.return_value = True
+            assert client.post(f"/api/scheduler/jobs/{job_id}/trigger").status_code == 200
+        db.dispose()
+
+
+def scenario_scheduler_queue_cancellation_and_tracking() -> None:
+    from unittest.mock import MagicMock, patch
+    from app.services.scheduler_service import SchedulerService
+
+    async def exercise() -> None:
+        scheduler = SchedulerService(console_service=MagicMock(), terminal_service=MagicMock(), conversation_factory=MagicMock())
+        leases = MagicMock(lease_seconds=0.06)
+        leases.claim.return_value = "owner"
+        leases.renew.return_value = True
+        leases.mark_running.return_value = True
+        leases.set_status.return_value = True
+        scheduler._leases = leases
+        scheduler._runs = MagicMock()
+        scheduler._runs.start.return_value = "waiting_input"
+        scheduler._runs.refresh.return_value = "waiting_input"
+        scheduler._capacity = asyncio.Semaphore(0)
+        assert scheduler.submit_job(1)
+        await asyncio.sleep(0.08)
+        assert leases.renew.call_count >= 2, "Queued work did not renew its lease"
+        scheduler._runs.start.assert_not_called()
+        scheduler._capacity.release()
+        await asyncio.sleep(0.05)
+        assert scheduler._runs.start.call_count == 1
+        leases.finish.assert_not_called()
+        assert not scheduler._capacity.locked(), "Human approval held worker capacity"
+        scheduler._runs.refresh.return_value = "succeeded"
+        await asyncio.sleep(0.06)
+        assert leases.finish.call_args.kwargs["status"] == "succeeded"
+        assert scheduler._runs.report.call_args.args == (1, "succeeded")
+        assert not scheduler._job_tasks
+
+        scheduler._capacity = asyncio.Semaphore(0)
+        scheduler._runs.start.reset_mock()
+        scheduler._runs.start.side_effect = None
+        leases.renew.return_value = False
+        assert scheduler.submit_job(4)
+        await asyncio.sleep(0.15)
+        scheduler._runs.start.assert_not_called()
+        assert scheduler._runs.cancel.call_args.args == (4, "owner")
+        assert leases.finish.call_args.kwargs["status"] == "interrupted"
+        assert not scheduler._job_tasks
+        leases.renew.return_value = True
+
+        scheduler._capacity = asyncio.Semaphore(0)
+        scheduler._runs.start.reset_mock()
+        assert scheduler.submit_job(2)
+        await asyncio.sleep(0)
+        await scheduler.stop_loop()
+        scheduler._runs.start.assert_not_called()
+        assert leases.finish.call_args.kwargs["status"] == "interrupted"
+        assert not scheduler._job_tasks
+
+        scheduler._capacity = asyncio.Semaphore(1)
+        entered, release = threading.Event(), threading.Event()
+        def slow_start(job_id, owner, cancelled):
+            entered.set()
+            release.wait(2)
+            assert cancelled.is_set()
+            return "failed"
+        scheduler._runs.start.side_effect = slow_start
+        assert scheduler.submit_job(3)
+        while not entered.is_set():
+            await asyncio.sleep(0.005)
+        stopping = asyncio.create_task(scheduler.stop_loop())
+        await asyncio.sleep(0.03)
+        assert not stopping.done(), "Shutdown released a live worker thread"
+        release.set()
+        await stopping
+        assert leases.finish.call_args.kwargs["status"] == "interrupted"
+        assert not scheduler._job_tasks
+    asyncio.run(exercise())
+
+
+def scenario_alert_read_migration_and_api() -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from unittest.mock import MagicMock, patch
+    from sqlalchemy import text
+    from sqlmodel import SQLModel
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.db.models import Alert
+    from app.db.migrations import apply_reliability_migration
+    from app.db.session import get_session
+    from app.services.alert_service import AlertService
+    from app.api.alerts import router
+    import app.api.handlers.alerts as handlers
+    with TemporaryDirectory() as directory:
+        db = create_engine(f"sqlite:///{directory}/alerts.db", connect_args={"check_same_thread": False})
+        SQLModel.metadata.create_all(db)
+        with Session(db) as session:
+            for status in ["unread", "resolved", "ignored"]:
+                session.add(Alert(asset_id=7, title=status, message="test", status=status))
+            session.commit()
+        with db.begin() as connection:
+            connection.exec_driver_sql("ALTER TABLE alerts DROP COLUMN is_read")
+            for name in ["runtime_id", "conversation_id", "operation_id"]:
+                connection.exec_driver_sql(f"ALTER TABLE scheduled_jobs DROP COLUMN {name}")
+        apply_reliability_migration(db)
+        apply_reliability_migration(db)
+        with Session(db) as session:
+            records = session.exec(select(Alert).order_by(Alert.id)).all()
+            assert [(row.status, row.is_read) for row in records] == [("unread", False), ("resolved", True), ("ignored", True)]
+            alert_id = records[0].id
+        service = AlertService()
+        published = []
+        service.publish = published.append
+        with Session(db) as session:
+            assert service.mark_read(session, alert_id).status == "unread"
+            assert service.mark_read(session, alert_id).is_read
+            assert service.mark_read(session, 99999) is None
+            assert published[-1]["isRead"] and published[-1]["status"] == "unread"
+        def change_status():
+            with Session(db) as session:
+                service.update_alert_status(session, alert_id, "resolved")
+        def acknowledge():
+            with Session(db) as session:
+                service.mark_read(session, alert_id)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(lambda operation: operation(), [change_status, acknowledge]))
+        with Session(db) as session:
+            record = session.get(Alert, alert_id)
+            assert record.status == "resolved" and record.is_read
+            before = len(published)
+            with patch.object(session, "commit", side_effect=RuntimeError("commit failure")):
+                try:
+                    service.update_alert_status(session, alert_id, "ignored")
+                except RuntimeError:
+                    pass
+                else:
+                    raise AssertionError("Failed commit reported success")
+            assert len(published) == before
+            assert session.get(Alert, alert_id).status == "resolved"
+        app = FastAPI()
+        from app.api.middleware.authentication import ApiAuthenticationMiddleware
+        app.add_middleware(ApiAuthenticationMiddleware)
+        app.include_router(router)
+        def sessions():
+            with Session(db) as session:
+                yield session
+        app.dependency_overrides[get_session] = sessions
+        with patch.object(handlers, "get_alert_service", return_value=service), \
+             patch("app.api.middleware.authentication.is_request_authorized", side_effect=lambda headers: headers.get("authorization") == "Bearer qa-token"), \
+             TestClient(app) as client:
+            assert client.post(f"/api/alerts/{alert_id}/read").status_code == 401
+            assert client.get("/api/alerts").status_code == 401
+            assert client.get("/api/alerts/sse").status_code == 401
+            assert client.post(f"/api/alerts/{alert_id}/read", headers={"Authorization": "Bearer wrong"}).status_code == 401
+            client.headers["Authorization"] = "Bearer qa-token"
+            for limit, expected in [(0, 422), (1, 200), (2, 200), (499, 200), (500, 200), (501, 422), (-1, 422)]:
+                assert client.get(f"/api/alerts?limit={limit}").status_code == expected
+            assert client.post(f"/api/alerts/{alert_id}/read").json()["status"] == "resolved"
+            assert client.post("/api/alerts/99999/read").status_code == 404
+            assert client.put(f"/api/alerts/{alert_id}/status", json={"status": "bad"}).status_code == 400
+            assert client.get("/api/alerts?status=missing").json() == []
+        db.dispose()
+
+    async def stream_boundaries():
+        service = AlertService()
+        stream = service.subscribe()
+        assert await anext(stream) == {"type": "ready"}
+        service.publish({"type": "alert_updated", "id": 1})
+        assert (await anext(stream))["id"] == 1
+        for index in range(101):
+            service.publish({"type": "alert_updated", "id": index})
+        await asyncio.sleep(0)
+        assert await anext(stream) == {"type": "resync"}
+        await stream.aclose()
+        assert not service._listeners
+    asyncio.run(stream_boundaries())
+
+
+def scenario_alert_hook_stream_and_read_regressions() -> None:
+    javascript = r'''
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const vm = require('node:vm')
+const ts = require('./web/node_modules/typescript')
+const source = fs.readFileSync('web/src/hooks/useAlerts.ts', 'utf8')
+const compiled = ts.transpileModule(source, {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText
+const tick = async () => { for (let i = 0; i < 4; i++) await new Promise(resolve => setImmediate(resolve)) }
+const alert = (id, stamp = '000001', extra = {}) => ({
+  id, jobId: null, assetId: 7, runtimeId: null, conversationId: null,
+  severity: 'warning', title: '中文 alert', message: 'test', status: 'unread', isRead: false,
+  createdAt: '2026-12-09T00:00:00', updatedAt: `2026-12-09T00:00:00.${stamp}`, ...extra,
+})
+function harness() {
+  let cursor = 0, first = true, cleanup, nextTimer = 1
+  const slots = [], snapshots = [], streams = [], writes = [], timers = new Map()
+  const errors = []
+  let hook
+  const mocks = {
+    react: {
+      useState(initial) {
+        const index = cursor++
+        if (first) slots[index] = initial
+        return [slots[index], value => { slots[index] = typeof value === 'function' ? value(slots[index]) : value }]
+      },
+      useRef(initial) {
+        const index = cursor++
+        if (first) slots[index] = { current: initial }
+        return slots[index]
+      },
+      useEffect(effect) { if (first) cleanup = effect() },
+    },
+    '../api': {
+      getAlerts(status, signal) {
+        return new Promise((resolve, reject) => {
+          snapshots.push({ resolve, signal })
+          signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+        })
+      },
+      markAlertRead(id) { return new Promise((resolve, reject) => writes.push({ id, resolve, reject })) },
+    },
+    '../api/client': {
+      requestEventStream(path, { signal }) {
+        const stream = new ReadableStream({ start(controller) { streams.push({ controller, signal }) } })
+        return Promise.resolve(new Response(stream))
+      },
+    },
+  }
+  const context = {
+    exports: {}, require(name) { assert.ok(mocks[name], name); return mocks[name] },
+    TextDecoder, AbortController, console: { error(error) { errors.push(error) } },
+    setTimeout(fn, delay) { const id = nextTimer++; timers.set(id, { fn, delay }); return id },
+    clearTimeout(id) { timers.delete(id) },
+  }
+  vm.runInNewContext(compiled, context)
+  const render = () => { cursor = 0; hook = context.exports.useAlerts(); first = false; return hook }
+  render()
+  return {
+    render, snapshots, streams, writes, timers,
+    stop() { cleanup() },
+    async event(event, ending = '\n\n', split = false) {
+      const encoded = new TextEncoder().encode(`data: ${JSON.stringify(event)}${ending}`)
+      const controller = streams.at(-1).controller
+      if (split) {
+        for (let i = 0; i < encoded.length; i++) controller.enqueue(encoded.slice(i, i + 1))
+      } else controller.enqueue(encoded)
+      await tick()
+    },
+    async retry() {
+      const [id, timer] = [...timers][0]
+      timers.delete(id); timer.fn(); await tick()
+    },
+  }
+}
+;(async () => {
+  const h = harness()
+  await tick()
+  await h.event({ type: 'ready' })
+  await h.event({ type: 'new_alert', ...alert(1, '000020') }, '\r\n\r\n', true)
+  assert.equal(h.render().alerts.length, 1)
+  assert.equal(h.render().alerts[0].title, '中文 alert')
+  h.snapshots[0].resolve([])
+  await tick()
+  assert.equal(h.render().alerts.length, 1, 'Delayed initial list erased SSE event')
+  h.snapshots[1].resolve([alert(1, '000010')])
+  await tick()
+  assert.equal(h.render().alerts[0].updatedAt, alert(1, '000020').updatedAt)
+  await h.event({ type: 'new_alert', ...alert(1, '000020') })
+  assert.equal(h.render().alerts.length, 1, 'Repeated event created a duplicate')
+
+  const firstWrite = h.render().markRead(1)
+  const repeatedWrite = h.render().markRead(1)
+  assert.equal(firstWrite, repeatedWrite)
+  assert.equal(h.writes.length, 1)
+  assert.equal(h.render().pendingIds.length, 1)
+  await h.event({ type: 'alert_updated', ...alert(1, '000040', { status: 'resolved', isRead: true }) })
+  h.writes[0].resolve(alert(1, '000030', { isRead: true }))
+  await firstWrite
+  assert.equal(h.render().alerts[0].status, 'resolved', 'Read response overwrote newer recovery')
+  assert.equal(h.render().alerts[0].isRead, true)
+  assert.equal(h.render().pendingIds.length, 0)
+  assert.equal(h.render().unreadCount, 0)
+
+  await h.event({ type: 'new_alert', ...alert(2) })
+  const failedWrite = h.render().markRead(2)
+  h.writes[1].reject(new Error('write failed'))
+  await assert.rejects(failedWrite, /write failed/)
+  assert.equal(h.render().alerts.find(row => row.id === 2).isRead, false)
+  assert.equal(h.render().pendingIds.length, 0)
+  assert.ok(h.render().error)
+  const retryWrite = h.render().markRead(2)
+  h.writes[2].resolve(alert(2, '000050', { isRead: true }))
+  await retryWrite
+  assert.equal(h.render().alerts.find(row => row.id === 2).status, 'unread', 'Read action changed fault status')
+  assert.equal(h.render().unreadCount, 0)
+
+  h.streams[0].controller.close()
+  await tick()
+  assert.equal(h.timers.size, 1, 'EOF did not schedule reconnect')
+  assert.equal([...h.timers.values()][0].delay, 1000)
+  await h.retry()
+  assert.equal(h.streams.length, 2)
+  await h.event({ type: 'ready' })
+  for (const snapshot of h.snapshots) snapshot.resolve([alert(3, '000060')])
+  await tick()
+  for (const snapshot of h.snapshots) snapshot.resolve([alert(3, '000060')])
+  await tick()
+  assert.ok(h.render().alerts.some(row => row.id === 3), 'Reconnect snapshot did not recover a missed alert')
+  await h.event({ type: 'resync' })
+  assert.ok(h.snapshots.length >= 3)
+  h.streams.at(-1).controller.error(new Error('network failure'))
+  await tick()
+  assert.equal(h.timers.size, 1)
+  h.stop()
+  await tick()
+  assert.equal(h.timers.size, 0, 'Unmount left a reconnect timer')
+  assert.ok(h.streams.every(stream => stream.signal.aborted))
+  const silent = harness()
+  await tick()
+  assert.equal([...silent.timers.values()][0].delay, 45000)
+  await silent.retry()
+  assert.ok(silent.render().error.includes('heartbeat timed out'))
+  assert.equal([...silent.timers.values()][0].delay, 1000)
+  await silent.retry()
+  assert.equal(silent.streams.length, 2, 'Silent connection did not reconnect')
+  silent.stop()
+  await tick()
+  assert.equal(silent.timers.size, 0)
+  assert.ok(h.snapshots.every(snapshot => snapshot.signal.aborted))
+  console.log('Alert hook regressions passed')
+})().catch(error => { console.error(error); process.exitCode = 1 })
+'''
+    result = subprocess.run(["node", "-"], input=javascript, text=True, cwd=REPO_ROOT,
+                            capture_output=True, timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def main() -> int:
     scenarios = [
+        ("alert_hook_stream_and_read_regressions", scenario_alert_hook_stream_and_read_regressions),
+        ("scheduler_leases_and_waiting_results", scenario_scheduler_leases_and_waiting_results),
+        ("scheduler_queue_cancellation_and_tracking", scenario_scheduler_queue_cancellation_and_tracking),
+        ("alert_read_migration_and_api", scenario_alert_read_migration_and_api),
         ("background_operations_and_topology_retry", scenario_background_operations_and_topology_retry),
         ("organization_inspection_keeps_approvals", scenario_organization_inspection_keeps_approvals),
         ("empty_conversation_reuse", scenario_empty_conversation_reuse),

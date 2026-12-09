@@ -14,7 +14,7 @@ export function NotificationCenter({
   onSelectConversation,
   onSelectAsset,
 }: NotificationCenterProps) {
-  const { alerts, unreadCount, resolveAlert } = useAlerts()
+  const { alerts, unreadCount, markRead, pendingIds, error, loading } = useAlerts()
   const { t } = useAppearance()
   const [isOpen, setIsOpen] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -40,8 +40,8 @@ export function NotificationCenter({
     setIsOpen(false)
   }
 
-  const markResolved = (alertId: number) => {
-    void resolveAlert(alertId)
+  const markOneRead = (alertId: number) => {
+    void markRead(alertId).catch(() => undefined)
   }
 
   const getSeverityStyles = (severity: string) => {
@@ -116,7 +116,7 @@ export function NotificationCenter({
                 type="button"
                 onClick={() => {
                   alerts.forEach((a) => {
-                    if (a.status === 'unread') void resolveAlert(a.id)
+                    if (!a.isRead) markOneRead(a.id)
                   })
                 }}
                 className="button-mini h-7 shrink-0 px-2 text-[9px] text-ops-muted hover:text-ops-text"
@@ -126,6 +126,8 @@ export function NotificationCenter({
             ) : null}
           </div>
 
+          {error ? <p role="alert" className="px-4 py-2 text-xs text-ops-danger">{t('alerts.updateFailed')}</p> : null}
+          {loading ? <p role="status" className="px-4 py-2 text-xs text-ops-muted">{t('alerts.loading')}</p> : null}
           <div className="flex-1 overflow-y-auto max-h-[360px] custom-scrollbar p-2 space-y-2">
             {alerts.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-12 text-center text-ops-muted/40">
@@ -146,7 +148,7 @@ export function NotificationCenter({
             ) : (
               alerts.map((alert) => {
                 const styles = getSeverityStyles(alert.severity)
-                const isUnread = alert.status === 'unread'
+                const isUnread = !alert.isRead
                 return (
                   <div
                     key={alert.id}
@@ -183,9 +185,10 @@ export function NotificationCenter({
                             type="button"
                             onClick={(event) => {
                               event.stopPropagation()
-                              markResolved(alert.id)
+                              markOneRead(alert.id)
                             }}
-                            className="text-[9px] font-black text-ops-muted hover:text-ops-text transition-colors"
+                            disabled={pendingIds.includes(alert.id)}
+                            className="text-[9px] font-black text-ops-muted hover:text-ops-text transition-colors disabled:opacity-50"
                           >
                             {t('alerts.markRead')}
                           </button>

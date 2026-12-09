@@ -53,6 +53,8 @@ def main() -> None:
         "app.api",
         "--add-data",
         f"{repo_root / 'src' / 'app' / 'plugins' / 'builtin'}{os.pathsep}app/plugins/builtin",
+        "--add-data",
+        f"src/app/db/migration_sql{os.pathsep}app/db/migration_sql",
         "src/app/main.py",
     ]
     run(pyinstaller_cmd, repo_root)

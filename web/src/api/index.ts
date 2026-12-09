@@ -93,6 +93,7 @@ export type {
 } from '../types/ops'
 export {
   getAlerts,
+  markAlertRead,
   updateAlertStatus,
   getScheduledJobs,
   createScheduledJob,
