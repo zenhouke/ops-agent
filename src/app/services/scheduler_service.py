@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime
 import logging
-import re
+import threading
 from typing import TYPE_CHECKING
 from collections.abc import Callable
 
@@ -12,13 +12,13 @@ if TYPE_CHECKING:
     from app.services.terminal_service import TerminalService
     from app.services.conversation_service import ConversationService
 
-from sqlmodel import Session, select
+from sqlmodel import Session
 
-from app.db.models import ScheduledJob
 from app.db.session import engine
 from app.core.runtime.control import get_runtime_control
 from app.services.alert_service import get_alert_service
-from app.services.scheduler_lease import SchedulerLeaseStore
+from app.db.repositories.scheduler import ACTIVE_JOB_STATUSES, SchedulerRepository
+from app.services.scheduled_run_service import ScheduledRunInterrupted, ScheduledRunService
 
 logger = logging.getLogger(__name__)
 
@@ -33,23 +33,27 @@ class SchedulerService:
         self._task: asyncio.Task | None = None
         limits = get_runtime_control().limits
         self._capacity = asyncio.Semaphore(limits.max_scheduler_jobs)
-        self._leases = SchedulerLeaseStore(limits.scheduler_lease_seconds)
+        self._leases = SchedulerRepository(limits.scheduler_lease_seconds)
+        self._runs = ScheduledRunService(self, self._leases)
         self._job_tasks: set[asyncio.Task] = set()
 
     def start_loop(self) -> None:
         if self._running:
             return
+        self._leases.interrupt_expired(recover=True)
         self._running = True
         self._task = asyncio.create_task(self._scheduler_loop())
         logger.info("Scheduler background loop started.")
 
-    def stop_loop(self) -> None:
+    async def stop_loop(self) -> None:
         self._running = False
+        tasks = list(self._job_tasks)
         if self._task:
-            self._task.cancel()
+            tasks.append(self._task)
             self._task = None
-        for task in list(self._job_tasks):
+        for task in tasks:
             task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         logger.info("Scheduler background loop stopped.")
 
     async def _scheduler_loop(self) -> None:
@@ -62,25 +66,16 @@ class SchedulerService:
             await asyncio.sleep(10)
 
     async def _check_and_run_jobs(self) -> None:
+        await asyncio.to_thread(self._leases.interrupt_expired)
+        jobs = await asyncio.to_thread(self._leases.list_enabled)
         now = datetime.now(UTC)
-        with Session(engine) as session:
-            statement = select(ScheduledJob).where(ScheduledJob.enabled == True)
-            jobs = session.exec(statement).all()
-            for job in jobs:
-                should_run = False
-                if job.last_run_at is None:
-                    should_run = True
-                else:
-                    last_run = job.last_run_at
-                    if last_run.tzinfo is None:
-                        last_run = last_run.replace(tzinfo=UTC)
-                    elapsed = (now - last_run).total_seconds()
-                    if elapsed >= job.interval_seconds:
-                        should_run = True
-
-                if should_run and job.id is not None:
-                    logger.info("Scheduling job: %s (id=%s)", job.name, job.id)
-                    self.submit_job(job.id)
+        for job in jobs:
+            last_run = job.last_run_at
+            if last_run is not None and last_run.tzinfo is None:
+                last_run = last_run.replace(tzinfo=UTC)
+            due = last_run is None or (now - last_run).total_seconds() >= job.interval_seconds
+            if due and job.id is not None:
+                self.submit_job(job.id)
 
     def submit_job(self, job_id: int) -> bool:
         owner = self._leases.claim(job_id)
@@ -91,28 +86,90 @@ class SchedulerService:
         task.add_done_callback(self._job_tasks.discard)
         return True
 
-    async def _run_claimed_job(self, job_id: int, owner: str) -> None:
-        async with self._capacity:
-            worker = asyncio.create_task(asyncio.to_thread(self._run_claimed_job_sync, job_id, owner))
-            while not worker.done():
-                await asyncio.wait({worker}, timeout=10)
-                if not worker.done():
-                    self._leases.renew(job_id, owner)
-            await worker
-
-    def _run_claimed_job_sync(self, job_id: int, owner: str) -> None:
-        status = "failed"
-        error = ""
+    async def _renew_lease(self, job_id: int, owner: str, cancelled: threading.Event) -> None:
+        # This heartbeat also covers queue time and human approval pauses.
+        interval = min(10.0, self._leases.lease_seconds / 3)
         try:
-            self._leases.mark_running(job_id, owner)
-            status = self._run_job_sync(job_id)
+            while True:
+                await asyncio.sleep(interval)
+                if not await asyncio.to_thread(self._leases.renew, job_id, owner):
+                    cancelled.set()
+                    await self._cancel_run(job_id, owner)
+                    return
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            cancelled.set()
+            logger.exception("Scheduler heartbeat failed job_id=%s", job_id)
+            await self._cancel_run(job_id, owner)
+
+    async def _cancel_run(self, job_id: int, owner: str) -> None:
+        try:
+            await asyncio.to_thread(self._runs.cancel, job_id, owner)
+        except Exception:
+            logger.exception("Failed to cancel scheduled runtime job_id=%s", job_id)
+
+    async def _run_claimed_job(self, job_id: int, owner: str) -> None:
+        cancelled = threading.Event()
+        heartbeat = asyncio.create_task(self._renew_lease(job_id, owner, cancelled))
+        worker = asyncio.create_task(self._start_claimed_job(job_id, owner, cancelled))
+        status, error = "interrupted", ""
+        try:
+            status = await asyncio.shield(worker)
+            if cancelled.is_set() or not await asyncio.to_thread(self._leases.renew, job_id, owner):
+                raise ScheduledRunInterrupted("Scheduled execution lost ownership")
+            previous_status = None
+            while status in ACTIVE_JOB_STATUSES:
+                if cancelled.is_set() or not await asyncio.to_thread(self._leases.set_status, job_id, owner, status):
+                    raise ScheduledRunInterrupted("Scheduled execution lost ownership")
+                if status != previous_status:
+                    await asyncio.to_thread(self._runs.report, job_id, status)
+                    previous_status = status
+                # Waiting runs release worker capacity while keeping their durable ownership.
+                await asyncio.sleep(min(2.0, self._leases.lease_seconds / 3))
+                status = await asyncio.to_thread(self._runs.refresh, job_id)
+            await asyncio.to_thread(self._runs.report, job_id, status)
             get_runtime_control().metrics.increment("scheduler_runs")
+        except asyncio.CancelledError:
+            error = "Scheduler stopped. Verify the previous run before enabling this job."
+            status = "interrupted"
+            cancelled.set()
+            await self._cancel_run(job_id, owner)
+            # asyncio cancellation cannot stop a worker thread. Keep ownership until it exits.
+            await asyncio.gather(worker, return_exceptions=True)
+            raise
         except Exception as exc:
+            status = "interrupted"
             error = str(exc)
+            cancelled.set()
+            await self._cancel_run(job_id, owner)
             get_runtime_control().metrics.increment("scheduler_failures")
-            logger.exception("Unhandled scheduled job failure job_id=%s", job_id)
+            logger.exception("Scheduled job failed job_id=%s", job_id)
         finally:
-            self._leases.finish(job_id, owner, status=status, error=error)
+            heartbeat.cancel()
+            await asyncio.gather(heartbeat, return_exceptions=True)
+            await asyncio.to_thread(self._leases.finish, job_id, owner, status=status, error=error)
+
+    async def _start_claimed_job(self, job_id: int, owner: str, cancelled: threading.Event) -> str:
+        while not cancelled.is_set():
+            try:
+                await asyncio.wait_for(self._capacity.acquire(), timeout=0.1)
+                break
+            except TimeoutError:
+                continue
+        else:
+            raise ScheduledRunInterrupted("Scheduled execution cancelled while queued")
+        try:
+            if cancelled.is_set():
+                raise ScheduledRunInterrupted("Scheduled execution cancelled while queued")
+            return await asyncio.to_thread(self._run_claimed_job_sync, job_id, owner, cancelled)
+        finally:
+            self._capacity.release()
+
+    def _run_claimed_job_sync(self, job_id: int, owner: str, cancelled: threading.Event) -> str:
+        if not self._leases.mark_running(job_id, owner):
+            raise ScheduledRunInterrupted("Scheduled execution no longer owns a live lease")
+        return self._runs.start(job_id, owner, cancelled)
 
     def inspect_asset(self, asset_id: int, prompt: str, name: str, job_id: int | None = None, progress=None) -> dict:
         """Run one explicitly scoped inspection through the normal approval pipeline."""
@@ -160,136 +217,3 @@ class SchedulerService:
                 close = getattr(stream, "close", None)
                 if callable(close):
                     close()
-
-    def _run_job_sync(self, job_id: int) -> str:
-        with Session(engine) as session:
-            job = session.get(ScheduledJob, job_id)
-            if not job or not job.enabled:
-                return "skipped"
-
-            if job.instance_id is not None:
-                from app.services.operations_service import get_operations_service
-                operation = get_operations_service().start("inspection", {
-                    "instanceId": job.instance_id, "organization": job.organization,
-                    "prompt": job.prompt, "scheduledJobId": job.id,
-                }, inline=True)
-                return operation["status"]
-
-            conversation_service = self._conversation_factory()
-            console_app = self._console_service
-            terminal_service = self._terminal_service
-            default_model = console_app.resolve_model_config(session, None)
-            conversation = conversation_service.create_conversation(
-                selected_model=default_model.model_name,
-                asset_id=job.asset_id,
-            )
-            conversation_id = conversation.id
-            logger.info("Starting background job execution conversation_id=%s for job_id=%s", conversation_id, job.id)
-
-            try:
-                conversation_service.append_events(
-                    conversation_id,
-                    [
-                        {
-                            "id": f"scheduler-user-{job.id}-{conversation_id}",
-                            "kind": "user",
-                            "text": job.prompt,
-                        }
-                    ],
-                    async_title_generation=False,
-                )
-
-                events_generator = console_app.stream_run(
-                    session=session,
-                    prompt=job.prompt,
-                    asset_id=job.asset_id,
-                    conversation_id=conversation_id,
-                    terminal_service=terminal_service,
-                )
-
-                runtime_id = None
-                has_ask_approval = False
-                
-                for event in events_generator:
-                    if not runtime_id and "runtimeId" in event:
-                        runtime_id = event["runtimeId"]
-                    if event.get("kind") == "ask" and event.get("askType") == "command":
-                        has_ask_approval = True
-                        logger.info("Job %s (runtime_id=%s) paused for command approval.", job.name, runtime_id)
-
-                result_status = "succeeded"
-                if runtime_id:
-                    rt = console_app.runtime_manager.get_runtime(runtime_id)
-                    if rt:
-                        phase = rt.state.phase
-                        logger.info("Job %s (runtime_id=%s) finished with phase: %s", job.name, runtime_id, phase)
-                        
-                        alert_service = get_alert_service()
-                        if phase == "approving" or has_ask_approval:
-                            result_status = "waiting_approval"
-                            alert_service.create_alert(
-                                session,
-                                asset_id=job.asset_id,
-                                title=f"等待审批：定时任务 - {job.name}",
-                                message=f"定时巡检任务遇到需要审批的命令，已安全暂停。请进入控制台进行审批以继续执行。",
-                                severity="critical",
-                                job_id=job.id,
-                                runtime_id=runtime_id,
-                                conversation_id=conversation_id,
-                            )
-                        elif phase == "completed":
-                            summary = rt.state.summary or ""
-                            alert_pattern = re.compile(r"\[ALERT:\s*(.*?)\]\s*(.*)", re.IGNORECASE)
-                            matches = alert_pattern.findall(summary)
-                            
-                            if matches:
-                                for title, msg in matches:
-                                    alert_service.create_alert(
-                                        session,
-                                        asset_id=job.asset_id,
-                                        title=title.strip() or f"巡检告警：{job.name}",
-                                        message=msg.strip(),
-                                        severity="warning",
-                                        job_id=job.id,
-                                        runtime_id=runtime_id,
-                                        conversation_id=conversation_id,
-                                    )
-                            elif "[ALERT]" in summary or "异常" in summary or "warning" in summary.lower() or "error" in summary.lower():
-                                alert_service.create_alert(
-                                    session,
-                                    asset_id=job.asset_id,
-                                    title=f"巡检告警：{job.name}",
-                                    message=summary,
-                                    severity="warning",
-                                    job_id=job.id,
-                                    runtime_id=runtime_id,
-                                    conversation_id=conversation_id,
-                                )
-                        elif phase == "failed":
-                            result_status = "failed"
-                            alert_service.create_alert(
-                                session,
-                                asset_id=job.asset_id,
-                                title=f"巡检失败：{job.name}",
-                                message=rt.state.error_message or "定时巡检任务执行失败。",
-                                severity="warning",
-                                job_id=job.id,
-                                runtime_id=runtime_id,
-                                conversation_id=conversation_id,
-                            )
-                return result_status
-            except Exception as exc:
-                logger.exception("Failed executing scheduled job %s", job.name)
-                try:
-                    get_alert_service().create_alert(
-                        session,
-                        asset_id=job.asset_id,
-                        title=f"巡检异常：{job.name}",
-                        message=f"执行任务时发生系统异常：{exc}",
-                        severity="warning",
-                        job_id=job.id,
-                        conversation_id=conversation_id,
-                    )
-                except Exception:
-                    pass
-                return "failed"

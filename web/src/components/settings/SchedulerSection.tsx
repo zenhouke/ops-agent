@@ -50,7 +50,6 @@ export function SchedulerSection({ assets }: SchedulerSectionProps) {
   const hasAssets = assets.length > 0
 
   const loadJobs = useCallback(async () => {
-    setLoading(true)
     setError(null)
     try {
       const data = await getScheduledJobs()
@@ -66,7 +65,11 @@ export function SchedulerSection({ assets }: SchedulerSectionProps) {
     void loadJobs()
     const reload = () => void loadJobs()
     window.addEventListener('ops-agent:scheduler-changed', reload)
-    return () => window.removeEventListener('ops-agent:scheduler-changed', reload)
+    const timer = window.setInterval(reload, 10000)
+    return () => {
+      window.removeEventListener('ops-agent:scheduler-changed', reload)
+      window.clearInterval(timer)
+    }
   }, [loadJobs])
 
   const startCreate = () => {
@@ -363,7 +366,9 @@ export function SchedulerSection({ assets }: SchedulerSectionProps) {
                       <span>{t('scheduler.assetLabel')} <strong className="text-ops-cyan/90 font-bold">{job.instanceId ? `组织：${job.organization || "未识别组织"}` : getAssetName(job.assetId)}</strong></span>
                       <span>{t('scheduler.intervalLabel')} <strong className="text-ops-text font-bold">{formatInterval(job.intervalSeconds)}</strong></span>
                       <span>{t('scheduler.lastRunLabel')} <strong className="text-ops-text font-bold">{formatTime(job.lastRunAt)}</strong></span>
+                      <span>{t('scheduler.runStatus', { status: job.runStatus })}</span>
                     </div>
+                    {job.lastError ? <p className="text-xs text-ops-danger">{job.lastError}</p> : null}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -375,7 +380,7 @@ export function SchedulerSection({ assets }: SchedulerSectionProps) {
 
                     <button
                       type="button"
-                      disabled={triggeringId !== null}
+                      disabled={triggeringId !== null || !job.enabled || ['queued', 'running', 'waiting_approval', 'waiting_input', 'resuming'].includes(job.runStatus)}
                       onClick={() => handleTrigger(job.id)}
                       className="button-mini button-mini-primary h-7 px-3 text-[9px]"
                     >

@@ -138,6 +138,9 @@ class ScheduledJob(SQLModel, table=True):
     lease_expires_at: datetime | None = None
     last_finished_at: datetime | None = None
     last_error: str = ""
+    runtime_id: str | None = None
+    conversation_id: str | None = None
+    operation_id: str | None = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
@@ -153,6 +156,7 @@ class Alert(SQLModel, table=True):
     title: str
     message: str
     status: str = "unread"  # 'unread', 'resolved', 'ignored'
+    is_read: bool = False
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 

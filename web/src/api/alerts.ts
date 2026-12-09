@@ -11,6 +11,7 @@ type AlertDto = {
   title: string
   message: string
   status: AlertStatus
+  is_read: boolean
   created_at: string
   updated_at: string
 }
@@ -25,6 +26,12 @@ type ScheduledJobDto = {
   interval_seconds: number
   enabled: boolean
   last_run_at: string | null
+  run_status: string
+  runtime_id: string | null
+  conversation_id: string | null
+  operation_id: string | null
+  last_finished_at: string | null
+  last_error: string
   created_at: string
   updated_at: string
 }
@@ -40,6 +47,7 @@ export function mapAlert(dto: AlertDto): Alert {
     title: dto.title,
     message: dto.message,
     status: dto.status,
+    isRead: dto.is_read,
     createdAt: dto.created_at,
     updatedAt: dto.updated_at,
   }
@@ -56,15 +64,25 @@ export function mapScheduledJob(dto: ScheduledJobDto): ScheduledJob {
     intervalSeconds: dto.interval_seconds,
     enabled: dto.enabled,
     lastRunAt: dto.last_run_at,
+    runStatus: dto.run_status,
+    runtimeId: dto.runtime_id,
+    conversationId: dto.conversation_id,
+    operationId: dto.operation_id,
+    lastFinishedAt: dto.last_finished_at,
+    lastError: dto.last_error,
     createdAt: dto.created_at,
     updatedAt: dto.updated_at,
   }
 }
 
-export async function getAlerts(status?: string): Promise<Alert[]> {
+export async function getAlerts(status?: string, signal?: AbortSignal): Promise<Alert[]> {
   const query = status ? `?status=${status}` : ''
-  const alerts = await requestJson<AlertDto[]>(`/api/alerts${query}`)
+  const alerts = await requestJson<AlertDto[]>(`/api/alerts${query}`, { signal })
   return alerts.map(mapAlert)
+}
+
+export async function markAlertRead(alertId: number): Promise<Alert> {
+  return mapAlert(await requestJson<AlertDto>(`/api/alerts/${alertId}/read`, { method: 'POST' }))
 }
 
 export async function updateAlertStatus(alertId: number, status: string): Promise<Alert> {

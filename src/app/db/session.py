@@ -5,7 +5,7 @@ from sqlalchemy import event, inspect, text
 from sqlmodel import Session, SQLModel, create_engine
 
 from app.shared.config import APP_DIR, DB_PATH
-from app.db.migrations import CURRENT_SCHEMA_VERSION, create_pre_migration_backup, existing_schema_version, record_schema_version
+from app.db.migrations import CURRENT_SCHEMA_VERSION, apply_reliability_migration, create_pre_migration_backup, existing_schema_version, record_schema_version
 from app.utils.secure_storage import ensure_private_directory, ensure_private_file
 
 
@@ -54,6 +54,8 @@ def init_db() -> None:
             if name not in columns:
                 connection.execute(text(f"ALTER TABLE network_topology_snapshots ADD COLUMN {name} {definition}"))
     _ensure_audit_columns()
+    if current_version < 6:
+        apply_reliability_migration(engine)
     record_schema_version(engine, CURRENT_SCHEMA_VERSION)
     for sqlite_path in (DB_PATH, Path(f"{DB_PATH}-wal"), Path(f"{DB_PATH}-shm")):
         ensure_private_file(sqlite_path)
