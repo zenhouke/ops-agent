@@ -10,9 +10,9 @@ from pydantic import SecretStr
 from sqlmodel import Session
 
 from app.core.prompts.auxiliary import CONVERSATION_TITLE, build_knowledge_extraction_prompt
-from app.core.llm.cc_switch import DEFAULT_BASE_URL, DEFAULT_MODEL, LOCAL_API_KEY, PROVIDER, require_cc_switch
+from app.core.llm.cc_switch import DEFAULT_BASE_URL, DEFAULT_MODEL, LOCAL_API_KEY, PROVIDER
 from app.core.llm.types import LLMCompletionRequest, LLMMessage
-from app.core.llm.factory import build_llm_provider
+from app.core.llm.factory import build_llm_provider, require_supported_provider
 
 from app.db.models import ModelConfigRecord
 from app.db.repositories.models import get_default_model_config
@@ -35,10 +35,10 @@ class ModelService:
 
     
     def validate(self, config: ModelConfig) -> bool:
+        require_supported_provider(config.provider)
         if self._provider_client is not None:
             provider = self._provider_client
         else:
-            from app.core.llm.factory import build_llm_provider
             provider = build_llm_provider(config)
         try:
             provider.complete(
@@ -53,6 +53,41 @@ class ModelService:
             return True
         except Exception:
             return False
+
+    def test_connection(self, config: ModelConfig) -> bool:
+        """Probe the real streaming/tool protocol with an inert tool that is never executed."""
+        from app.core.tool.schema import LLMToolChoice, LLMToolDefinition
+
+        require_supported_provider(config.provider)
+        if not config.model_name.strip():
+            raise ValueError("请选择或填写用于测试的模型。")
+        provider = self._provider_client or build_llm_provider(config)
+        request = LLMCompletionRequest(
+            messages=[LLMMessage(role="user", content="Call connection_probe with value OK. This is a connection test.")],
+            tools=[LLMToolDefinition(
+                name="connection_probe", description="Return a connection test marker. No actions are performed.",
+                input_schema={"type": "object", "properties": {"value": {"type": "string", "enum": ["OK"]}},
+                              "required": ["value"], "additionalProperties": False},
+            )],
+            tool_choice=LLMToolChoice(name="connection_probe"),
+            temperature=config.temperature, max_tokens=config.max_tokens,
+        )
+        stream = provider.stream_complete(config=config, request=request)
+        tool_calls = []
+        finish_reason = None
+        try:
+            for chunk in stream:
+                tool_calls.extend(chunk.tool_calls)
+                finish_reason = chunk.finish_reason or finish_reason
+        except Exception:
+            return False
+        finally:
+            close = getattr(stream, "close", None)
+            if callable(close):
+                close()
+        return (finish_reason == "tool_use" and len(tool_calls) == 1
+                and tool_calls[0].name == "connection_probe" and bool(tool_calls[0].id)
+                and tool_calls[0].arguments == {"value": "OK"})
 
     def get_active_model(self, default_config: ModelConfig, session_override: ModelConfig | None) -> ModelConfig:
         return session_override or default_config
@@ -108,9 +143,8 @@ class ModelService:
         return (response.text or "").strip()
 
     def generate_embedding(self, text: str) -> list[float]:
-        # The configured Messages route has no embedding endpoint. Retrieval uses
-        # its existing lexical fallback instead of contacting another provider.
-        raise ValueError("CC Switch Messages does not expose embeddings; use keyword retrieval.")
+        # Retrieval uses its lexical fallback for configurations without embeddings.
+        raise ValueError("The configured completion protocol has no embedding endpoint; use keyword retrieval.")
 
     def plan_knowledge_extraction(self, source_document: str, existing_documents: str, *, model_name: str | None = None, feedback: str = "") -> str:
         from app.services.knowledge_models import KnowledgeExtractionPlan
@@ -158,7 +192,7 @@ class ModelService:
 
     def build_default_config(self) -> ModelConfig:
         provider = ModelProvider(os.environ.get("OPS_AGENT_PROVIDER", PROVIDER.value))
-        require_cc_switch(provider)
+        require_supported_provider(provider)
         return ModelConfig(
             provider=provider,
             model_name=os.environ.get("OPS_AGENT_MODEL", DEFAULT_MODEL),
@@ -179,7 +213,7 @@ class ModelService:
                 record = get_default_model_config(session)
                 if record is not None:
                     config = self.from_record(record)
-                    require_cc_switch(config.provider)
+                    require_supported_provider(config.provider)
                     return config
         return self._load_file_settings()
 
@@ -220,11 +254,11 @@ class ModelService:
         if updates:
             config = config.model_copy(update=updates)
             
-        require_cc_switch(config.provider)
+        require_supported_provider(config.provider)
         return config
 
     def save_settings(self, config: ModelConfig) -> ModelConfig:
-        require_cc_switch(config.provider)
+        require_supported_provider(config.provider)
         self._settings_path.parent.mkdir(parents=True, exist_ok=True)
         self._settings_path.write_text(
             json.dumps(
@@ -251,6 +285,7 @@ class ModelService:
         return self.discover_models(config)
 
     def discover_models(self, config: ModelConfig) -> list[str]:
+        require_supported_provider(config.provider)
         endpoint = urlsplit(config.base_url.strip())
         if endpoint.scheme not in {"http", "https"} or not endpoint.netloc or endpoint.username or endpoint.password:
             raise ValueError("请输入有效的 HTTP(S) API 服务地址。")
@@ -263,7 +298,9 @@ class ModelService:
             path += "/v1"
         url = urlunsplit((endpoint.scheme, endpoint.netloc, path + "/models", endpoint.query, ""))
         key = config.api_key.get_secret_value()
-        headers = {"x-api-key": key, "Authorization": f"Bearer {key}", "anthropic-version": "2023-06-01"}
+        headers = {"Authorization": f"Bearer {key}"}
+        if config.provider == ModelProvider.ANTHROPIC:
+            headers.update({"x-api-key": key, "anthropic-version": "2023-06-01"})
         models: list[str] = []
         cursor = None
         with httpx.Client(timeout=min(config.timeout_seconds, 20), follow_redirects=False) as client:
@@ -340,6 +377,7 @@ class ModelService:
         )
 
     def to_record_payload(self, config: ModelConfig) -> dict:
+        require_supported_provider(config.provider)
         encryption_version, encrypted_api_key = self.encrypt_api_key(config.api_key)
         return {
             "name": config.name,

@@ -1,6 +1,18 @@
 import { zh } from './zh'
 
 export const en: { readonly [K in keyof typeof zh]: string } = {
+  'settings.invalidModelParameters': 'Timeout and max output tokens must be positive integers. Temperature must be between 0 and 1.',
+  'settings.modelServiceProtocol': 'Service protocol',
+  'settings.defaultModelName': 'Default model',
+  'settings.modelNamePlaceholder': 'Enter a model ID or select a discovered model',
+  'settings.modelSelectionHelp': 'The default model is used for tasks and auxiliary generation. Leave blank to select in chat. Connection testing sends a streaming tool-call request and may incur model usage.',
+  'settings.fetchModelList': 'Fetch models',
+  'settings.testModelConnection': 'Test model connection',
+  'settings.modelsDiscovered': 'Discovered {count} models.',
+  'settings.modelsEmpty': 'The service returned no models. You can enter a model ID manually.',
+  'settings.modelRequiredForTest': 'Select or enter a model to test.',
+  'settings.modelTestSucceeded': 'Streaming and tool calling passed.',
+  'settings.modelTestFailed': 'Streaming or tool calling failed. Check the model, protocol and authentication.',
   'app.loadingConversations': 'Failed to load conversations: {message}',
   'app.loadingConversationsFallback': 'Failed to load conversations.',
   'app.awaitingTargetSelection': 'Awaiting Target Selection',
