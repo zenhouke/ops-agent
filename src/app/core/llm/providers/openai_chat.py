@@ -101,6 +101,7 @@ class OpenAIChatProvider:
                 }} for call in message.tool_calls]
             messages.append(value)
         payload: dict[str, Any] = {"model": config.model_name, "messages": messages, "stream": True,
+                                   "stream_options": {"include_usage": True},
                                    "temperature": request.temperature if request.temperature is not None else config.temperature,
                                    "max_tokens": request.max_tokens if request.max_tokens is not None else config.max_tokens}
         if request.tools:
