@@ -201,14 +201,21 @@ class SchedulerService:
                 summary = (state.summary or state.error_message or "") if state else "未返回有效运行结果。"
                 if status == "completed" and "[ALERT" in summary:
                     status = "warning"
-                if status != "completed":
+                if status == "warning" and runtime_id:
+                    get_alert_service().report_inspection_warning(
+                        session, asset_id=asset_id, message=summary, job_id=job_id,
+                        runtime_id=runtime_id, conversation_id=conversation_id,
+                    )
+                elif status != "completed":
                     get_alert_service().create_alert(session, asset_id=asset_id, title=f"组织巡检：{name}",
                         message=summary or "请打开设备任务处理审批或补充信息。", severity="warning", job_id=job_id,
                         runtime_id=runtime_id, conversation_id=conversation_id)
                 return {"assetId": asset_id, "status": status, "message": summary or ("巡检完成" if status == "completed" else "等待人工处理"), "conversationId": conversation_id, "runtimeId": runtime_id}
         except OperationCancelled:
             if runtime_id:
-                self._console_service.runtime_manager.cancel(runtime_id, reason="Organization inspection cancelled")
+                self._console_service.runtime_manager.cancel(
+                    runtime_id, reason="Organization inspection cancelled", terminal_service=self._terminal_service,
+                )
             return {"assetId": asset_id, "status": "cancelled", "message": "已取消", "conversationId": conversation_id, "runtimeId": runtime_id}
         except Exception as exc:
             return {"assetId": asset_id, "status": "failed", "message": str(exc), "conversationId": conversation_id, "runtimeId": runtime_id}

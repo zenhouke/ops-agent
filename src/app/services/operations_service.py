@@ -15,11 +15,13 @@ from sqlmodel import Session
 from app.db.repositories.operations import OperationRepository
 from app.db.repositories.jumpserver import get_instance, list_bindings
 from app.db.session import engine
+from app.services.alert_service import get_alert_service
 from app.services.operation_progress import OperationCancelled, OperationProgress
 from app.shared.config import APP_DIR
 
 ACTIVE = {"queued", "running", "cancelling"}
 RETRYABLE = {"failed", "cancelled", "interrupted"}
+WAITING = {"waiting_approval", "waiting_input", "resuming"}
 
 
 class OperationsService:
@@ -31,6 +33,8 @@ class OperationsService:
         self._closed = False
         self._inspect_asset: Callable[..., dict] | None = None
         self._runtime_lookup: Callable[[str], Any] | None = None
+        self._runtime_snapshot: Callable[[str], dict[str, Any]] | None = None
+        self._cancel_runtime: Callable[[str], Any] | None = None
         for job in self._jobs.values():
             if job["status"] in ACTIVE:
                 job.update(status="interrupted", message="服务重启导致任务中断，可重试未完成项。")
@@ -39,9 +43,13 @@ class OperationsService:
                         item["status"] = "interrupted"
                 self._save(job)
 
-    def bind(self, *, inspect_asset: Callable[..., dict], runtime_lookup: Callable[[str], Any]) -> None:
+    def bind(self, *, inspect_asset: Callable[..., dict], runtime_lookup: Callable[[str], Any],
+             runtime_snapshot: Callable[[str], dict[str, Any]] | None = None,
+             cancel_runtime: Callable[[str], Any] | None = None) -> None:
         self._inspect_asset = inspect_asset
         self._runtime_lookup = runtime_lookup
+        self._runtime_snapshot = runtime_snapshot
+        self._cancel_runtime = cancel_runtime
 
     def _save(self, job: dict[str, Any]) -> None:
         job["updatedAt"] = datetime.now(UTC).isoformat()
@@ -62,16 +70,32 @@ class OperationsService:
                 continue
             changed = False
             for item in job["items"]:
-                if item["status"] not in {"waiting_approval", "waiting_input", "resuming"} or not item.get("runtimeId"):
+                if item["status"] not in WAITING or self._runtime_lookup is None:
                     continue
-                runtime = self._runtime_lookup(item["runtimeId"]) if self._runtime_lookup else None
-                if runtime is None:
-                    continue
-                state = runtime.state
-                status = {"completed": "completed", "failed": "failed", "approving": "waiting_approval", "waiting_terminal_approval": "waiting_approval", "waiting_user_input": "waiting_input"}.get(state.phase, "resuming")
-                if status == "completed" and "[ALERT" in (state.summary or ""):
+                runtime_id = item.get("runtimeId")
+                runtime = self._runtime_lookup(runtime_id) if runtime_id else None
+                snapshot = None
+                if runtime is None and runtime_id and self._runtime_snapshot is not None:
+                    try:
+                        snapshot = self._runtime_snapshot(runtime_id)
+                    except ValueError:
+                        pass
+                phase = str(runtime.state.phase if runtime is not None else (snapshot or {}).get("status", ""))
+                summary = runtime.state.summary if runtime is not None else (snapshot or {}).get("summary")
+                error = runtime.state.error_message if runtime is not None else (snapshot or {}).get("error_message")
+                # A persisted snapshot cannot resume a lost in-memory approval runtime.
+                status = {"completed": "completed", "failed": "failed", "approving": "waiting_approval", "waiting_terminal_approval": "waiting_approval", "waiting_user_input": "waiting_input"}.get(phase, "resuming")
+                if runtime is None and status not in {"completed", "failed"}:
+                    status = "interrupted"
+                if status == "completed" and isinstance(summary, str) and "[ALERT" in summary:
                     status = "warning"
-                message = state.summary or state.error_message or ("人工处理后继续执行" if status == "resuming" else item["message"])
+                    if runtime_id:
+                        with Session(engine) as session:
+                            get_alert_service().report_inspection_warning(
+                                session, asset_id=item["assetId"], message=summary, runtime_id=runtime_id,
+                                job_id=job["payload"].get("scheduledJobId"), conversation_id=item.get("conversationId"),
+                            )
+                message = summary or error or ("Inspection runtime is unavailable. Retry the unfinished item." if status == "interrupted" else item["message"])
                 if item["status"] != status or item["message"] != message:
                     item.update(status=status, message=message)
                     changed = True
@@ -82,6 +106,7 @@ class OperationsService:
 
     def get(self, job_id: str) -> dict[str, Any]:
         with self._lock:
+            self._refresh_inspections()
             return deepcopy(self._jobs[job_id])
 
     def validate(self, kind: str, payload: dict[str, Any]) -> None:
@@ -110,6 +135,12 @@ class OperationsService:
                 raise ValueError("后台服务正在关闭。")
             self._refresh_inspections()
             superseded = {job["retryOf"] for job in self._jobs.values() if job.get("retryOf")}
+            if previous and kind == "inspection" and previous["id"] in superseded:
+                raise ValueError("Retry the latest inspection attempt.")
+            if previous:
+                previous = self._jobs[previous["id"]]
+                if previous["status"] not in RETRYABLE | {"partial"}:
+                    raise ValueError("This operation is no longer eligible for retry.")
             if sum(job["status"] in ACTIVE for job in self._jobs.values()) >= 12:
                 raise ValueError("后台任务队列已满，请稍后重试。")
             for job in self._jobs.values():
@@ -128,19 +159,34 @@ class OperationsService:
             if previous and kind == "topology" and previous.get("result"):
                 job["payload"]["previousSnapshotId"] = previous["result"]["id"]
                 job["payload"]["assetIds"] = previous["result"]["requestedAssetIds"]
-            self._jobs[job["id"]] = job
             self._save(job)
+            self._jobs[job["id"]] = job
+            if not inline:
+                self._executor.submit(self._run, job["id"])
         if inline:
             self._run(job["id"])
-        else:
-            self._executor.submit(self._run, job["id"])
         return self.get(job["id"])
 
     def cancel(self, job_id: str) -> dict[str, Any]:
         with self._lock:
+            self._refresh_inspections()
             job = self._jobs[job_id]
+            if job["kind"] == "inspection" and any(candidate.get("retryOf") == job_id for candidate in self._jobs.values()):
+                return deepcopy(job)
+            waiting = [item for item in job["items"] if item["status"] in WAITING]
+            running = [item for item in job["items"] if item["status"] == "running"] if job["status"] in ACTIVE else []
+            for item in waiting + running:
+                if item.get("runtimeId") and self._runtime_lookup and self._runtime_lookup(item["runtimeId"]) is not None:
+                    if self._cancel_runtime is None:
+                        raise ValueError("Inspection cancellation is unavailable.")
+                    self._cancel_runtime(item["runtimeId"])
+                if item["status"] in WAITING:
+                    item.update(status="cancelled", message="Cancelled by operator.")
             if job["status"] in ACTIVE:
                 job.update(status="cancelling", message="正在取消，等待当前查询安全结束，不再启动后续设备操作。")
+                self._save(job)
+            elif waiting:
+                job.update(status="cancelled", message="Cancelled by operator. Completed results are preserved.")
                 self._save(job)
             return deepcopy(job)
 
@@ -194,12 +240,15 @@ class OperationsService:
                     result = self._inspect(session, job, progress)
             with self._lock:
                 target = self._jobs[job_id]
+                if target["status"] == "cancelling":
+                    self.cancel(job_id)
                 target["result"] = result
                 target["status"] = "cancelled" if target["status"] == "cancelling" else result.get("status", "completed")
                 target["message"] = "已取消，已完成结果保留" if target["status"] == "cancelled" else "任务执行结束"
                 self._save(target)
         except OperationCancelled as exc:
             with self._lock:
+                self.cancel(job_id)
                 for item in self._jobs[job_id]["items"]:
                     if item["status"] in ACTIVE:
                         item.update(status="cancelled", message="已取消")

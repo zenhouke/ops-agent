@@ -1218,6 +1218,496 @@ def scenario_organization_inspection_keeps_approvals() -> None:
     db.dispose()
 
 
+def scenario_inspection_restart_and_cancellation() -> None:
+    from copy import deepcopy
+    from unittest.mock import Mock, patch
+    from app.db.repositories.operations import OperationRepository
+    from app.services.operations_service import OperationsService
+
+    template = {
+        "id": "op_recovery", "kind": "inspection", "status": "partial", "message": "pending",
+        "payload": {"instanceId": 1, "organization": "A", "prompt": "inspect"},
+        "createdAt": "2026-12-10T00:00:00+00:00", "updatedAt": "", "total": 2, "completed": 2,
+        "items": [{"assetId": 1, "status": "completed", "message": "verified"},
+                  {"assetId": 2, "status": "waiting_approval", "message": "pending", "runtimeId": "runtime-old"}],
+        "retryOf": None, "result": {"status": "partial"},
+    }
+    for snapshot, expected in [
+        (None, "interrupted"), ({"status": "failed", "error_message": "restart"}, "failed"),
+        ({"status": "completed", "summary": "verified"}, "completed"),
+        ({"status": "completed", "summary": "[ALERT: Link] down"}, "warning"),
+        ({"status": "approving"}, "interrupted"),
+        ({"status": "waiting_user_input"}, "interrupted"),
+    ]:
+        with TemporaryDirectory() as directory, patch("app.services.operations_service.get_alert_service"):
+            repo = OperationRepository(Path(directory))
+            repo.save(deepcopy(template))
+            service = OperationsService(Path(directory))
+            lookup = Mock(return_value=snapshot)
+            if snapshot is None:
+                lookup.side_effect = ValueError("runtime not found")
+            service.bind(inspect_asset=Mock(), runtime_lookup=lambda _: None, runtime_snapshot=lookup)
+            recovered = service.get(template["id"])
+            assert recovered["items"][1]["status"] == expected
+            assert repo.list()[0]["items"][1]["status"] == expected
+            if expected in {"interrupted", "failed"}:
+                with patch.object(service, "validate"), patch.object(service._executor, "submit"):
+                    retry = service.retry(template["id"])
+                    assert [item["assetId"] for item in retry["items"]] == [1]
+                    assert retry["payload"]["assetIds"] == [1, 2]
+                    service.cancel(retry["id"])
+            else:
+                assert recovered["status"] == "completed"
+            service.close()
+
+    for phase, waiting in [("approving", "waiting_approval"), ("waiting_user_input", "waiting_input"), ("executing", "resuming")]:
+        with TemporaryDirectory() as directory:
+            OperationRepository(Path(directory)).save(deepcopy(template))
+            service = OperationsService(Path(directory))
+            runtime = SimpleNamespace(state=SimpleNamespace(phase=phase, summary="", error_message=""))
+            cancel = Mock()
+            service.bind(inspect_asset=Mock(), runtime_lookup=lambda _: runtime, cancel_runtime=cancel)
+            assert service.get(template["id"])["items"][1]["status"] == waiting
+            with patch.object(service, "validate"), patch.object(service._executor, "submit"):
+                try:
+                    service.start("inspection", template["payload"])
+                except ValueError:
+                    pass
+                else:
+                    raise AssertionError("Live inspection allowed duplicate work")
+                stopped = service.cancel(template["id"])
+                assert stopped["status"] == "cancelled" and stopped["items"][1]["status"] == "cancelled"
+                assert stopped["items"][0] == template["items"][0]
+                assert service.cancel(template["id"])["status"] == "cancelled"
+                cancel.assert_called_once_with("runtime-old")
+                fresh = service.start("inspection", template["payload"])
+                service.cancel(fresh["id"])
+            service.close()
+
+    with TemporaryDirectory() as directory:
+        OperationRepository(Path(directory)).save(deepcopy(template))
+        service = OperationsService(Path(directory))
+        cancel = Mock()
+        runtime = SimpleNamespace(state=SimpleNamespace(phase="approving", summary="", error_message=""))
+        service.bind(inspect_asset=Mock(), runtime_lookup=lambda _: runtime, cancel_runtime=cancel)
+        service._jobs[template["id"]].update(status="queued", items=[deepcopy(template["items"][0])])
+        def pending_after_cancel(session, job, progress):
+            service.cancel(job["id"])
+            progress.report(item=deepcopy(template["items"][1]))
+            return {"status": "partial"}
+        with patch.object(service, "_inspect", side_effect=pending_after_cancel):
+            service._run(template["id"])
+        assert service.get(template["id"])["status"] == "cancelled"
+        assert service.get(template["id"])["items"][1]["status"] == "cancelled"
+        cancel.assert_called_once_with("runtime-old")
+        service.close()
+
+
+def scenario_inspection_retry_ownership_and_alerts() -> None:
+    from copy import deepcopy
+    from unittest.mock import Mock, patch
+    from sqlmodel import SQLModel
+    from app.db.models import Alert
+    from app.db.repositories.operations import OperationRepository
+    from app.services.alert_service import AlertService
+    from app.services.operations_service import OperationsService
+
+    db = create_engine("sqlite://")
+    SQLModel.metadata.create_all(db)
+    alerts = AlertService()
+    published = Mock()
+    state = SimpleNamespace(phase="approving", summary="", error_message="")
+    waiting = {"assetId": 7, "status": "waiting_approval", "message": "pending",
+               "runtimeId": "runtime-7", "conversationId": "conversation-7"}
+    operation = {"id": "op_original", "kind": "inspection", "status": "partial",
+                 "payload": {"instanceId": 1, "organization": "org", "scheduledJobId": 3},
+                 "createdAt": "2026-12-11T00:00:00Z", "items": [waiting, {"assetId": 8, "status": "failed"}]}
+    with TemporaryDirectory() as directory, patch("app.services.operations_service.engine", db), \
+         patch("app.services.operations_service.get_alert_service", return_value=alerts), \
+         patch.object(alerts, "publish", published):
+        repo = OperationRepository(Path(directory))
+        repo.save(deepcopy(operation))
+        service = OperationsService(Path(directory))
+        cancel = Mock()
+        service.bind(inspect_asset=Mock(), runtime_lookup=lambda _: SimpleNamespace(state=state),
+                     cancel_runtime=cancel)
+        with patch.object(service, "validate"), patch.object(service._executor, "submit"):
+            child = service.retry(operation["id"])
+            service.cancel(operation["id"])
+            cancel.assert_not_called()
+            assert service.get(child["id"])["items"][0]["status"] == "waiting_approval"
+            try:
+                service.retry(operation["id"])
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Superseded inspection spawned another retry")
+            service.cancel(child["id"])
+            cancel.assert_called_once_with("runtime-7")
+        service.close()
+        # Simulate an approval completing while multiple records still reference the same runtime.
+        repo.save(deepcopy(operation))
+        repo.save({**deepcopy(operation), "id": child["id"], "retryOf": operation["id"]})
+        with Session(db) as session:
+            alerts.create_alert(session, asset_id=7, title="Approval pending", message="pending",
+                                runtime_id="runtime-7", job_id=3, conversation_id="conversation-7")
+        published.reset_mock()
+        state.phase, state.summary = "completed", "[ALERT: Link] down"
+        service = OperationsService(Path(directory))
+        service.bind(inspect_asset=Mock(), runtime_lookup=lambda _: None,
+                     runtime_snapshot=lambda _: vars(state) | {"status": state.phase})
+        for _ in range(2):
+            assert all(row["items"][0]["status"] == "warning" for row in service.list())
+        published.assert_called_once()
+        with Session(db) as session:
+            rows = session.exec(select(Alert)).all()
+            assert len(rows) == 2
+            result = next(row for row in rows if row.message == state.summary)
+            assert (result.asset_id, result.job_id, result.runtime_id, result.conversation_id) == (
+                7, 3, "runtime-7", "conversation-7",
+            )
+        service.close()
+    db.dispose()
+
+
+def scenario_asset_and_credential_transaction() -> None:
+    from unittest.mock import Mock, patch
+    from sqlalchemy import event
+    from sqlmodel import SQLModel
+    from app.db.models import Asset, Credential
+    from app.services.asset_service import create_asset_record, update_asset_record
+    from app.shared.schemas import AssetCreate
+
+    db = create_engine("sqlite://")
+    SQLModel.metadata.create_all(db)
+    base = dict(name="fixture", asset_type="linux", username="test", auth_type="password",
+                proxy_type="http_connect", proxy_host="proxy.invalid", proxy_port=3128)
+    original = AssetCreate(**base, host="original.invalid", proxy_password="proxy-old", credential_secret="old")
+    replacement = AssetCreate(**base, host="replacement.invalid", proxy_password="proxy-new", credential_secret="new")
+    crypto = Mock()
+    crypto.encrypt_secret.side_effect = lambda secret: f"encrypted-{secret}"
+    with patch("app.services.asset_service.build_credential_service", return_value=crypto):
+        with Session(db) as session:
+            original_id = create_asset_record(session, original).id
+        for failure in ("encrypt", "write", "commit"):
+            for updating in (False, True):
+                with Session(db) as session:
+                    def fail_write(connection, cursor, statement, parameters, context, executemany):
+                        if statement.startswith(("INSERT INTO credentials", "UPDATE credentials")):
+                            raise RuntimeError("credential write failed")
+                    def encrypt(secret):
+                        if failure == "encrypt" and secret == "new":
+                            raise RuntimeError("credential encryption failed")
+                        return f"encrypted-{secret}"
+                    commit = patch.object(session, "commit", side_effect=RuntimeError("commit failed")) if failure == "commit" else patch.object(session, "commit", wraps=session.commit)
+                    if failure == "write":
+                        event.listen(db, "before_cursor_execute", fail_write)
+                    try:
+                        with patch.object(crypto, "encrypt_secret", side_effect=encrypt), commit:
+                            try:
+                                if updating:
+                                    update_asset_record(session, original_id, replacement)
+                                else:
+                                    create_asset_record(session, replacement)
+                            except RuntimeError:
+                                pass
+                            else:
+                                raise AssertionError(f"Ignored {failure} failure")
+                    finally:
+                        if failure == "write":
+                            event.remove(db, "before_cursor_execute", fail_write)
+                    asset = session.exec(select(Asset)).one()
+                    credential = session.exec(select(Credential)).one()
+                    assert (asset.host, asset.proxy_password_encrypted, credential.encrypted_blob) == (
+                        "original.invalid", "encrypted-proxy-old", "encrypted-old",
+                    )
+        with Session(db) as session:
+            changed = update_asset_record(session, original_id, replacement)
+            assert (changed.host, changed.proxy_password_encrypted) == ("replacement.invalid", "encrypted-proxy-new")
+            assert session.exec(select(Credential)).one().encrypted_blob == "encrypted-new"
+            update_asset_record(session, original_id, replacement.model_copy(update={"credential_secret": None}))
+            assert session.exec(select(Credential)).one().encrypted_blob == "encrypted-new"
+            plain = create_asset_record(session, replacement.model_copy(update={"credential_secret": None}))
+            update_asset_record(session, plain.id, replacement)
+            assert len(session.exec(select(Credential)).all()) == 2
+    db.dispose()
+
+
+def scenario_model_defaults_are_atomic() -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from unittest.mock import patch
+    from sqlalchemy import event
+    from app.db.repositories import models
+
+    with TemporaryDirectory() as directory:
+        db = create_engine(f"sqlite:///{directory}/models.db", connect_args={"check_same_thread": False})
+        ModelConfigRecord.__table__.create(db)
+        values = dict(provider="openai_compatible", base_url="https://model.invalid", model_name="test",
+                      encrypted_api_key="unused", api_key_encryption_version="test")
+        with Session(db) as session:
+            first = models.create_model_config(session, name="first", is_default=True, **values)
+            second = models.create_model_config(session, name="second", **values)
+            first_id, second_id = first.id, second.id
+            for mutation in (
+                lambda: models.set_default_model_config(session, second_id),
+                lambda: models.update_model_config(session, second_id, is_default=True, name="changed"),
+                lambda: models.create_model_config(session, name="failed-create", is_default=True, **values),
+            ):
+                def fail_after_clear(connection, cursor, statement, parameters, context, executemany):
+                    if statement.startswith("INSERT INTO model_configs") or (statement.startswith("UPDATE model_configs") and "WHERE model_configs.id =" in statement):
+                        raise RuntimeError("injected write failure after clearing defaults")
+                event.listen(db, "before_cursor_execute", fail_after_clear)
+                try:
+                    try:
+                        mutation()
+                    except RuntimeError:
+                        session.rollback()
+                    else:
+                        raise AssertionError("Injected failure was ignored")
+                finally:
+                    event.remove(db, "before_cursor_execute", fail_after_clear)
+                assert models.get_default_model_config(session).id == first_id
+                assert len(models.list_model_configs(session)) == 2
+                assert models.get_model_config(session, second_id).name == "second"
+            with patch.object(session, "commit", side_effect=RuntimeError("commit failure")):
+                try:
+                    models.set_default_model_config(session, second_id)
+                except RuntimeError:
+                    session.rollback()
+            assert models.get_default_model_config(session).id == first_id
+            assert models.set_default_model_config(session, 99999) is None
+            assert models.get_default_model_config(session).id == first_id
+        def switch(target):
+            with Session(db) as session:
+                models.set_default_model_config(session, target)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(switch, [first_id, second_id] * 4))
+        with Session(db) as session:
+            assert len([row for row in models.list_model_configs(session) if row.is_default]) == 1
+            models.update_model_config(session, first_id, is_default=True)
+            assert models.get_default_model_config(session).id == first_id
+            created = models.create_model_config(session, name="third", is_default=True, **values)
+            assert models.get_default_model_config(session).id == created.id
+        db.dispose()
+
+
+def scenario_terminal_connection_races() -> None:
+    javascript = r'''
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const vm = require('node:vm')
+const ts = require('./web/node_modules/typescript')
+const source = fs.readFileSync('web/src/hooks/console/useTerminalSessions.ts', 'utf8')
+const code = ts.transpileModule(source, {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText
+const tick = async () => { for (let i = 0; i < 4; i++) await new Promise(resolve => setImmediate(resolve)) }
+function harness() {
+  let cursor = 0, first = true, unmounted = false
+  const slots = [], effects = [], cleanups = [], requests = [], closes = [], errors = [], cleanupErrors = []
+  let failClose = false
+  const connect = () => new Promise((resolve, reject) => requests.push({ resolve, reject }))
+  const mocks = {
+    react: {
+      useState(initial) {
+        const index = cursor++
+        if (first) slots[index] = initial
+        return [slots[index], value => {
+          assert.ok(!unmounted, 'Updated state after unmount')
+          slots[index] = typeof value === 'function' ? value(slots[index]) : value
+        }]
+      },
+      useRef(value) { const index = cursor++; if (first) slots[index] = { current: value }; return slots[index] },
+      useCallback(fn) { return fn }, useMemo(fn) { return fn() },
+      useEffect(fn) { if (first) effects.push(fn) },
+    },
+    '../../api': { createTerminalSession: connect, reconnectTerminalSession: connect,
+      closeTerminalSession: async id => { closes.push(id); if (failClose) throw new Error('cleanup failed') } },
+    '../../utils/terminalText': { stripAnsi: value => value },
+    './consoleShared': { LOCAL_TERMINAL_ASSET_ID: 0, defaultLocalTerminalAsset: { id: 0 } },
+    './terminalSessionPersistence': {},
+    './useTerminalSockets': { useTerminalSockets: () => ({}) },
+    './useHostKeyConfirmation': { useHostKeyConfirmation: () => ({ withHostKeyConfirmation: (_, fn) => fn() }) },
+  }
+  const context = { exports: {}, require(name) { assert.ok(name in mocks, name); return mocks[name] },
+    DOMException, console: { error: (...args) => cleanupErrors.push(args) }, WebSocket: { OPEN: 1, CONNECTING: 0 } }
+  vm.runInNewContext(code, context)
+  const render = () => {
+    cursor = 0
+    const hook = context.exports.useTerminalSessions({ assets: [{ id: 1 }], historyByAsset: {}, setLoadError: error => errors.push(error) })
+    if (first) { first = false; effects.forEach(effect => { const cleanup = effect(); if (cleanup) cleanups.push(cleanup) }) }
+    return hook
+  }
+  return { render, requests, closes, errors, cleanupErrors, failCleanup() { failClose = true },
+    unmount() { cleanups.forEach(fn => fn()); unmounted = true } }
+}
+(async () => {
+  const normal = harness()
+  const hook = normal.render()
+  const pending = hook.connectAssetTerminal({ id: 1 })
+  await hook.connectAssetTerminal({ id: 1 })
+  assert.equal(normal.requests.length, 1)
+  normal.requests[0].resolve({ terminal_id: 'normal', error: '' })
+  await pending
+  assert.equal(normal.render().terminalTabs.find(tab => tab.assetId === 1).sessionId, 'normal')
+  hook.removeTerminalTab(1)
+  await tick()
+  assert.deepEqual(normal.closes, ['normal'])
+
+  for (const failOld of [false, true]) {
+    const race = harness()
+    const firstHook = race.render()
+    const old = firstHook.connectAssetTerminal({ id: 1 })
+    firstHook.removeTerminalTab(1)
+    const replacement = firstHook.connectAssetTerminal({ id: 1 })
+    assert.equal(race.requests.length, 2)
+    if (failOld) race.requests[0].reject(new Error('old connection failed'))
+    else race.requests[0].resolve({ terminal_id: 'orphan', error: '' })
+    await old
+    assert.deepEqual(race.closes, failOld ? [] : ['orphan'])
+    assert.equal(race.render().connectingAssetIds.length, 1)
+    assert.ok(!race.errors.includes('old connection failed'))
+    race.requests[1].resolve({ terminal_id: 'replacement', error: '' })
+    await replacement
+    const connected = race.render()
+    assert.equal(connected.terminalTabs.find(tab => tab.assetId === 1).sessionId, 'replacement')
+    assert.equal(connected.connectingAssetIds.length, 0)
+    const reconnecting = connected.reconnectActiveTerminal()
+    connected.removeTerminalTab(1)
+    race.requests[2].resolve({ terminal_id: 'late-reconnect', error: '' })
+    await reconnecting
+    assert.ok(race.closes.includes('late-reconnect'))
+    assert.equal(race.render().terminalTabs.length, 1)
+  }
+  const stopped = harness()
+  const late = stopped.render().connectAssetTerminal({ id: 1 })
+  stopped.unmount()
+  stopped.requests[0].resolve({ terminal_id: 'after-unmount', error: '' })
+  await late
+  assert.deepEqual(stopped.closes, ['after-unmount'])
+  const failedCleanup = harness()
+  const failedHook = failedCleanup.render()
+  const removed = failedHook.connectAssetTerminal({ id: 1 })
+  failedHook.removeTerminalTab(1)
+  failedCleanup.failCleanup()
+  failedCleanup.requests[0].resolve({ terminal_id: 'cleanup-failure', error: '' })
+  await removed
+  assert.equal(failedCleanup.cleanupErrors.length, 1)
+  assert.ok(failedCleanup.errors.includes('Failed to release a cancelled terminal connection.'))
+  assert.equal(failedCleanup.render().terminalTabs.length, 1)
+})().catch(error => { console.error(error); process.exitCode = 1 })
+'''
+    result = subprocess.run(["node", "-"], input=javascript, text=True, cwd=REPO_ROOT,
+                            capture_output=True, timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def scenario_terminal_socket_routing() -> None:
+    javascript = r'''
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const vm = require('node:vm')
+const ts = require('./web/node_modules/typescript')
+const effects = [], refs = [], errors = []
+let cursor = 0
+class Socket {
+  static CONNECTING = 0
+  static OPEN = 1
+  readyState = 0
+  listeners = {}
+  sent = []
+  addEventListener(name, fn) { this.listeners[name] = fn }
+  send(data) { this.sent.push(JSON.parse(data)) }
+  close() { this.readyState = 3; this.listeners.close() }
+  open() { this.readyState = 1; this.listeners.open() }
+}
+const mocks = {
+  react: { useCallback: fn => fn, useRef: initial => refs[cursor++] ??= { current: initial },
+    useEffect: fn => effects.push(fn) },
+  '../../desktop': { getDesktopApiBaseUrl: async () => null },
+  './terminalSessionPersistence': { trimTerminalOutput: value => value },
+  './consoleShared': { buildTerminalWebSocketUrl: id => id, buildTerminalWebSocketProtocols: () => [] },
+}
+const code = ts.transpileModule(fs.readFileSync('web/src/hooks/console/useTerminalSockets.ts', 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText
+const context = { exports: {}, require: name => mocks[name], WebSocket: Socket }
+vm.runInNewContext(code, context)
+const sockets = { current: {} }, firstOutputHandledRef = { current: {} }
+let tabs = [{ assetId: 1, sessionId: 'A', output: '' }, { assetId: 2, sessionId: 'B', output: '' }]
+function render(id) {
+  cursor = 0
+  const hook = context.exports.useTerminalSockets({
+    terminalTabs: tabs, activeTerminalAssetId: id, terminalSocketsRef: sockets, firstOutputHandledRef,
+    syncTerminalTabs(fn) { tabs = fn(tabs) }, setLoadError(error) { errors.push(error) },
+  })
+  effects.splice(0).forEach(fn => fn())
+  return hook
+}
+render(1)
+const a = sockets.current[1], b = sockets.current[2]
+const selected = render(2)
+selected.sendTerminalInput('while connecting')
+b.open()
+a.open()
+selected.sendTerminalInput('B only')
+selected.resizeTerminal(90, 25)
+assert.deepEqual(a.sent, [])
+assert.deepEqual(b.sent, [{ type: 'input', data: 'B only' }, { type: 'resize', cols: 90, rows: 25 }])
+delete sockets.current[2]
+tabs[1] = { ...tabs[1], sessionId: 'B2' }
+const replacement = render(2)
+const b2 = sockets.current[2]
+b.listeners.close()
+b.listeners.error()
+b.listeners.message({ data: '{"type":"output","data":"stale"}' })
+assert.equal(sockets.current[2], b2)
+assert.deepEqual(errors, [])
+assert.equal(tabs[1].output, '')
+b2.open()
+replacement.sendTerminalInput('replacement')
+assert.equal(b2.sent.at(-1).data, 'replacement')
+render(1).sendTerminalInput('A only')
+assert.equal(a.sent.at(-1).data, 'A only')
+'''
+    result = subprocess.run(["node", "-"], input=javascript, text=True, cwd=REPO_ROOT,
+                            capture_output=True, timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def scenario_unattached_terminal_expiry() -> None:
+    from datetime import timedelta
+    from unittest.mock import Mock, patch
+    from app.services.terminal_service import TerminalService
+
+    now = datetime.now(UTC)
+    for state in ["created", "detached", "attached"]:
+        for seconds, expired in [(899, False), (900, True), (901, True)]:
+            connector = Mock()
+            service = TerminalService(lambda _: connector)
+            terminal_id = service.open_session(SimpleNamespace(id=1))["terminal_id"]
+            runtime = service._sessions[terminal_id]
+            runtime.state = state
+            runtime.last_detached_at = now
+            with patch("app.services.terminal_service.datetime") as clock:
+                clock.now.return_value = now + timedelta(seconds=seconds)
+                service._expire_detached_sessions()
+            should_expire = expired and state != "attached"
+            assert (terminal_id not in service._sessions) == should_expire
+            assert connector.close.call_count == int(should_expire)
+            if not should_expire:
+                service.close_session(terminal_id)
+            assert not service._sessions and not service._session_keys and not service._output_buffers
+    connector = Mock()
+    service = TerminalService(lambda _: connector)
+    terminal_id = service.open_session(SimpleNamespace(id=1))["terminal_id"]
+    service._sessions[terminal_id].last_detached_at = now - timedelta(days=2)
+    service.get_session(terminal_id)
+    service._expire_detached_sessions()
+    assert terminal_id in service._sessions
+    service.close_session(terminal_id)
+
+
 def scenario_empty_conversation_reuse() -> None:
     from concurrent.futures import ThreadPoolExecutor
     from app.services.conversation_service import ConversationService
@@ -1501,7 +1991,7 @@ def scenario_scheduler_leases_and_waiting_results() -> None:
                 leases.interrupt_expired()
                 scheduler._runs.cancel(organization_id, organization_owner)
                 operations.cancel.assert_called_once_with("op-regression")
-                assert console.runtime_manager.cancel.call_args.args == ("child-runtime",)
+                console.runtime_manager.cancel.assert_not_called()
                 # Restart also releases interrupted ownership if the process died during cancellation.
                 leases.interrupt_expired(recover=True)
                 assert leases.get(organization_id).lease_owner == ""
@@ -1881,6 +2371,13 @@ function harness() {
 
 def main() -> int:
     scenarios = [
+        ("inspection_retry_ownership_and_alerts", scenario_inspection_retry_ownership_and_alerts),
+        ("asset_and_credential_transaction", scenario_asset_and_credential_transaction),
+        ("terminal_socket_routing", scenario_terminal_socket_routing),
+        ("inspection_restart_and_cancellation", scenario_inspection_restart_and_cancellation),
+        ("model_defaults_are_atomic", scenario_model_defaults_are_atomic),
+        ("unattached_terminal_expiry", scenario_unattached_terminal_expiry),
+        ("terminal_connection_races", scenario_terminal_connection_races),
         ("alert_hook_stream_and_read_regressions", scenario_alert_hook_stream_and_read_regressions),
         ("scheduler_leases_and_waiting_results", scenario_scheduler_leases_and_waiting_results),
         ("scheduler_queue_cancellation_and_tracking", scenario_scheduler_queue_cancellation_and_tracking),

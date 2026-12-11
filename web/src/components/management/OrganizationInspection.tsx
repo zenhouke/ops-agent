@@ -34,6 +34,7 @@ export function OrganizationInspection({ onOpenConversation }: { onOpenConversat
     return () => { active = false }
   }, [instanceId])
   const operations = background.operations.filter((op) => op.payload.instanceId === instanceId && op.payload.organization === organization)
+  const supersededIds = new Set(operations.map((operation) => operation.retryOf))
   const run = async (scheduled: boolean) => {
     if (instanceId === null || organization === null) return
     setBusy(true); setError(''); setMessage('')
@@ -57,7 +58,7 @@ export function OrganizationInspection({ onOpenConversation }: { onOpenConversat
     <div className="flex flex-wrap items-center gap-2"><button className="button button-primary" disabled={busy || organization === null || !prompt.trim() || operations.some((op) => operationActive(op.status))} onClick={() => void run(false)}>立即巡检整个组织</button><label>执行间隔<select className="field-control ml-2" value={interval} onChange={(event) => setInterval(Number(event.target.value))}><option value={3600}>每小时</option><option value={43200}>每 12 小时</option><option value={86400}>每天</option></select></label><button className="button" disabled={busy || organization === null || !prompt.trim()} onClick={() => void run(true)}>创建并启用定时巡检</button></div>
     {message ? <p className="text-ops-cyan">{message}</p> : null}{error || background.error ? <p role="alert" className="text-ops-danger">{error || background.error}</p> : null}
     <h4 className="font-semibold">当前组织的巡检报告</h4>
-    {operations.map((operation) => <OperationPanel key={operation.id} operation={operation} onRefresh={() => void background.refresh()} onOpenConversation={onOpenConversation} />)}
+    {operations.map((operation) => <OperationPanel key={operation.id} operation={operation} superseded={supersededIds.has(operation.id)} onRefresh={() => void background.refresh()} onOpenConversation={onOpenConversation} />)}
     {!operations.length ? <p className="text-ops-muted">暂无巡检记录。组织资产请在设置中同步。</p> : null}
   </section>
 }

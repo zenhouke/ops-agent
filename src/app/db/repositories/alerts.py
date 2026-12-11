@@ -20,6 +20,12 @@ def save_alert(session: Session, alert: Alert) -> None:
     session.flush()
 
 
+def find_runtime_alert(session: Session, runtime_id: str, asset_id: int, title: str) -> Alert | None:
+    return session.exec(select(Alert).where(
+        Alert.runtime_id == runtime_id, Alert.asset_id == asset_id, Alert.title == title,
+    )).first()
+
+
 def update_alert(session: Session, alert_id: int, *, updated_at: datetime,
                  status: str | None = None, is_read: bool | None = None) -> Alert | None:
     # Update only the requested field so read acknowledgements cannot overwrite concurrent recovery.

@@ -50,6 +50,17 @@ class AlertService:
         self.publish({"type": "new_alert", **self.event_payload(alert)})
         return alert
 
+    def report_inspection_warning(
+        self, session: Session, *, asset_id: int, message: str, runtime_id: str,
+        job_id: int | None, conversation_id: str | None,
+    ) -> Alert:
+        title = "Organization inspection detected an anomaly"
+        existing = repository.find_runtime_alert(session, runtime_id, asset_id, title)
+        if existing is not None:
+            return existing
+        return self.create_alert(session, asset_id=asset_id, title=title, message=message,
+                                 runtime_id=runtime_id, job_id=job_id, conversation_id=conversation_id)
+
     @staticmethod
     def event_payload(alert: Alert) -> dict:
         return {
