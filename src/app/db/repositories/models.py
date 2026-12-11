@@ -1,6 +1,7 @@
 from typing import Any, cast
-from sqlalchemy import desc
-from sqlmodel import Session, select
+from datetime import UTC, datetime
+from sqlalchemy import desc, update
+from sqlmodel import Session, col, select
 
 from app.db.models import ModelConfigRecord
 from app.db.repositories.common import commit_refresh, touch_updated_at
@@ -61,12 +62,10 @@ def get_default_model_config(session: Session) -> ModelConfigRecord | None:
 
 
 def clear_default_model_configs(session: Session) -> None:
-    rows = session.exec(select(ModelConfigRecord).where(ModelConfigRecord.is_default == True)).all()
-    for row in rows:
-        row.is_default = False
-        touch_updated_at(row)
-        session.add(row)
-    session.commit()
+    # Acquire the write lock before changing defaults and commit both changes together.
+    session.execute(update(ModelConfigRecord).where(col(ModelConfigRecord.is_default).is_(True)).values(
+        is_default=False, updated_at=datetime.now(UTC),
+    ))
 
 
 def set_default_model_config(session: Session, model_config_id: int) -> ModelConfigRecord | None:

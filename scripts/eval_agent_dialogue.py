@@ -1670,6 +1670,8 @@ def scenario_openai_wire_protocols() -> None:
             captured.append(json.loads(http_request.content))
             assert http_request.url.path == path
             assert http_request.headers["authorization"] == "Bearer not-used"
+            if done:
+                assert captured[-1]["stream_options"] == {"include_usage": True}
             return httpx.Response(200, content=sse(events, done))
         provider = provider_class(transport=httpx.MockTransport(respond))
         response = provider.complete(config=config, request=request)
