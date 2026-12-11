@@ -155,10 +155,9 @@ class ScheduledRunService:
             return
         if job.operation_id:
             from app.services.operations_service import get_operations_service
-            operation = get_operations_service().cancel(job.operation_id)
-            runtime_ids = {item["runtimeId"] for item in operation["items"] if item.get("runtimeId")}
-        else:
-            runtime_ids = {job.runtime_id} if job.runtime_id else set()
+            get_operations_service().cancel(job.operation_id)
+            return
+        runtime_ids = {job.runtime_id} if job.runtime_id else set()
         for runtime_id in runtime_ids:
             runtime = self._scheduler._console_service.runtime_manager.get_runtime(runtime_id)
             if runtime is not None:

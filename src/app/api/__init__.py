@@ -94,7 +94,13 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         if recovered:
             logger.warning("Recovered %d interrupted agent runtimes after restart.", recovered)
         operations_service = get_operations_service()
-        operations_service.bind(inspect_asset=get_scheduler_service().inspect_asset, runtime_lookup=get_console_app_service().runtime_manager.get_runtime)
+        runtime_manager = get_console_app_service().runtime_manager
+        operations_service.bind(
+            inspect_asset=get_scheduler_service().inspect_asset,
+            runtime_lookup=runtime_manager.get_runtime,
+            runtime_snapshot=runtime_manager.get_snapshot,
+            cancel_runtime=lambda runtime_id: runtime_manager.cancel(runtime_id, terminal_service=get_terminal_service()),
+        )
         get_scheduler_service().start_loop()
         extraction_service = get_knowledge_extraction_service()
         try:

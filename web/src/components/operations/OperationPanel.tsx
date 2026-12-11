@@ -2,9 +2,10 @@ import { useState } from 'react'
 import { controlOperation, operationActive, type Operation } from '../../api/operations'
 
 const labels: Record<string, string> = { queued: '等待执行', running: '执行中', cancelling: '取消中', cancelled: '已取消', interrupted: '已中断', completed: '已完成', failed: '失败', partial: '部分完成', waiting_approval: '等待审批', waiting_input: '等待回复', resuming: '继续执行中', skipped: '已跳过', warning: '发现异常' }
-export function OperationPanel({ operation, onRefresh, onOpenConversation, onOpenResult }: { operation: Operation; onRefresh: () => void; onOpenConversation?: (id: string) => void; onOpenResult?: (id: number) => void }) {
+export function OperationPanel({ operation, onRefresh, onOpenConversation, onOpenResult, superseded = false }: { operation: Operation; onRefresh: () => void; onOpenConversation?: (id: string) => void; onOpenResult?: (id: number) => void; superseded?: boolean }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const waiting = operation.items.some((item) => ['waiting_approval', 'waiting_input', 'resuming'].includes(item.status))
   const act = async (action: 'cancel' | 'retry') => {
     setBusy(true); setError('')
     try { await controlOperation(operation.id, action); onRefresh() }
@@ -22,8 +23,8 @@ export function OperationPanel({ operation, onRefresh, onOpenConversation, onOpe
     <progress className="h-1.5 w-full accent-cyan-400" aria-label="任务进度" value={operation.completed} max={Math.max(operation.total, 1)} />
     {operation.kind === 'sync' && operation.result ? <p className="my-2">读取 {operation.result.total}，新增 {operation.result.created}，更新 {operation.result.updated}，跳过 {operation.result.skipped}</p> : null}
     <div className="mt-2 flex flex-wrap gap-2">
-      {operationActive(operation.status) ? <button className="button" disabled={busy || operation.status === 'cancelling'} onClick={() => void act('cancel')}>取消后续操作</button> : null}
-      {['failed', 'partial', 'cancelled', 'interrupted'].includes(operation.status) ? <button className="button" disabled={busy || (operation.kind !== 'sync' && operation.items.length > 0 && !operation.items.some((item) => ['failed', 'cancelled', 'interrupted', 'queued', 'running'].includes(item.status)))} onClick={() => void act('retry')}>{operation.kind === 'sync' ? '重新完整同步' : '重试未完成项'}</button> : null}
+      {!superseded && (operationActive(operation.status) || waiting) ? <button className="button" disabled={busy || operation.status === 'cancelling'} onClick={() => void act('cancel')}>取消后续操作</button> : null}
+      {!superseded && ['failed', 'partial', 'cancelled', 'interrupted'].includes(operation.status) ? <button className="button" disabled={busy || (operation.kind !== 'sync' && operation.items.length > 0 && !operation.items.some((item) => ['failed', 'cancelled', 'interrupted', 'queued', 'running'].includes(item.status)))} onClick={() => void act('retry')}>{operation.kind === 'sync' ? '重新完整同步' : '重试未完成项'}</button> : null}
       {operation.result?.id && onOpenResult ? <button className="button" onClick={() => onOpenResult(operation.result!.id!)}>查看拓扑结果</button> : null}
       <button className="button" onClick={report}>下载{operation.kind === 'inspection' ? '巡检报告' : '任务结果'}</button>
     </div>
