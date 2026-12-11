@@ -51,7 +51,9 @@ def create_asset(session: Session, data: AssetCreate) -> Asset:
     payload["asset_type"] = data.asset_type.value
     payload["tags"] = ",".join(data.tags)
     asset = Asset(**payload)
-    return commit_refresh(session, asset)
+    session.add(asset)
+    session.flush()
+    return asset
 
 
 def list_assets(session: Session) -> list[Asset]:
