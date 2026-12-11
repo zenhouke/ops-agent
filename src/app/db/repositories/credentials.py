@@ -22,8 +22,6 @@ def create_credential(
         encrypted_blob=encrypted_blob,
     )
     session.add(row)
-    session.commit()
-    session.refresh(row)
     return row
 
 
@@ -41,6 +39,4 @@ def update_credential(
     row.encrypted_blob = encrypted_blob
     row.updated_at = datetime.now(UTC)
     session.add(row)
-    session.commit()
-    session.refresh(row)
     return row

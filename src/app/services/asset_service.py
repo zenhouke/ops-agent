@@ -15,7 +15,7 @@ from app.db.repositories.assets import (
     update_asset_group,
 )
 from app.db.repositories.audit import create_audit_log
-from app.db.repositories.common import commit_refresh, touch_updated_at
+from app.db.repositories.common import touch_updated_at
 from app.db.repositories.credentials import create_credential, get_credential_by_asset_id, update_credential
 from app.db.repositories.ssh_keys import get_ssh_key
 from app.shared.enums import AssetType
@@ -126,24 +126,20 @@ def create_asset_record(session, asset_data):
         target_asset_id=None,
         target_asset_type=asset_data.asset_type.value,
     )
-    asset = create_asset(session, asset_data)
-    asset_id = asset.id
-    if asset_id is None:
-        raise ValueError("asset id is required")
-    if asset_data.proxy_password is not None and asset_data.proxy_password.get_secret_value():
-        asset.proxy_password_encrypted = build_credential_service().encrypt_secret(asset_data.proxy_password.get_secret_value())
-        session.add(asset)
+    try:
+        asset = create_asset(session, asset_data)
+        if asset.id is None:
+            raise ValueError("asset id is required")
+        if asset_data.proxy_password is not None and asset_data.proxy_password.get_secret_value():
+            asset.proxy_password_encrypted = build_credential_service().encrypt_secret(asset_data.proxy_password.get_secret_value())
+        if asset_data.credential_secret is not None:
+            encrypted_blob = build_credential_service().encrypt_secret(asset_data.credential_secret.get_secret_value())
+            create_credential(session, asset_id=asset.id, encryption_version=CredentialService.encryption_version,
+                              encrypted_blob=encrypted_blob)
         session.commit()
-    credential_secret = asset_data.credential_secret
-    if credential_secret is None:
-        return asset
-    encrypted_blob = build_credential_service().encrypt_secret(credential_secret.get_secret_value())
-    create_credential(
-        session,
-        asset_id=asset_id,
-        encryption_version=CredentialService.encryption_version,
-        encrypted_blob=encrypted_blob,
-    )
+    except Exception:
+        session.rollback()
+        raise
     return asset
 
 
@@ -188,25 +184,20 @@ def update_asset_record(session, asset_id, asset_data):
         setattr(asset, key, value)
     touch_updated_at(asset)
 
-    commit_refresh(session, asset)
-
-    credential_secret = asset_data.credential_secret
-    if credential_secret is None:
-        return asset
-    encrypted_blob = build_credential_service().encrypt_secret(credential_secret.get_secret_value())
-    updated_credential = update_credential(
-        session,
-        asset_id,
-        encryption_version=CredentialService.encryption_version,
-        encrypted_blob=encrypted_blob,
-    )
-    if updated_credential is None:
-        create_credential(
-            session,
-            asset_id=asset_id,
-            encryption_version=CredentialService.encryption_version,
-            encrypted_blob=encrypted_blob,
-        )
+    try:
+        # Flush the asset first so concurrent edits serialize before credential lookup.
+        session.flush()
+        if asset_data.credential_secret is not None:
+            encrypted_blob = build_credential_service().encrypt_secret(asset_data.credential_secret.get_secret_value())
+            credential = update_credential(session, asset_id, encryption_version=CredentialService.encryption_version,
+                                           encrypted_blob=encrypted_blob)
+            if credential is None:
+                create_credential(session, asset_id=asset_id, encryption_version=CredentialService.encryption_version,
+                                  encrypted_blob=encrypted_blob)
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
     return asset
 
 
