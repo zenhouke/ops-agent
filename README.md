@@ -50,7 +50,7 @@ Configure model -> Select asset -> Open terminal -> Ask AI -> Review proposed co
 | Layer | Stack |
 | --- | --- |
 | Backend | Python 3.13+, FastAPI, SQLModel, SQLite, Uvicorn |
-| AI / Tools | Anthropic SDK (CC Switch Messages), MCP, LangGraph, Netmiko, Paramiko |
+| AI / Tools | Anthropic SDK (CC Switch Messages), MCP, Netmiko, Paramiko |
 | Frontend | React 18, TypeScript, Vite, Tailwind CSS, xterm.js |
 | Desktop | Tauri 2, Rust |
 | Package managers | pip, pnpm |
