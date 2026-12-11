@@ -50,7 +50,7 @@
 | 层级 | 技术 |
 | --- | --- |
 | 后端 | Python 3.13+、FastAPI、SQLModel、SQLite、Uvicorn |
-| AI / 工具 | Anthropic SDK（CC Switch Messages）、MCP、LangGraph、Netmiko、Paramiko |
+| AI / 工具 | Anthropic SDK（CC Switch Messages）、MCP、Netmiko、Paramiko |
 | 前端 | React 18、TypeScript、Vite、Tailwind CSS、xterm.js |
 | 桌面端 | Tauri 2、Rust |
 | 包管理 | pip、pnpm |
