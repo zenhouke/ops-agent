@@ -70,7 +70,7 @@ class TerminalService:
         expired_ids: list[str] = []
         with self._state_lock:
             for terminal_id, runtime in self._sessions.items():
-                if runtime.state == "detached" and runtime.last_detached_at is not None:
+                if runtime.state in {"created", "detached"} and runtime.last_detached_at is not None:
                     if now - runtime.last_detached_at >= self.SESSION_TTL:
                         expired_ids.append(terminal_id)
         for terminal_id in expired_ids:
@@ -98,7 +98,9 @@ class TerminalService:
             return {"terminal_id": None, "channel": None, "error": describe_ssh_proxy_error(exc),
                     "host_key": host_key_challenge(exc, getattr(asset, "id", None))}
         with self._state_lock:
-            self._sessions[terminal_id] = TerminalSessionRuntime(session_manager=session_manager, state="created")
+            self._sessions[terminal_id] = TerminalSessionRuntime(
+                session_manager=session_manager, state="created", last_detached_at=datetime.now(UTC),
+            )
             self._session_keys[terminal_id] = session_key
             self._output_buffers[terminal_id] = deque(maxlen=4000)
             self._output_buffer_sizes[terminal_id] = 0
@@ -210,6 +212,9 @@ class TerminalService:
 
     def get_session(self, terminal_id: str):
         runtime = self._sessions.get(terminal_id)
+        if runtime is not None and runtime.state == "created":
+            # Agent-owned sessions can be used before any browser attaches.
+            runtime.last_detached_at = datetime.now(UTC)
         return runtime.session_manager if runtime is not None else None
 
     def find_session_id(self, session_key: str) -> str | None:

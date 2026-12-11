@@ -8,7 +8,6 @@ type UseTerminalSocketsProps = {
   terminalTabs: TerminalTabState[]
   activeTerminalAssetId: number
   terminalSocketsRef: MutableRefObject<Record<number, WebSocket | undefined>>
-  activeSocketRef: MutableRefObject<WebSocket | null>
   firstOutputHandledRef: MutableRefObject<Record<number, boolean>>
   syncTerminalTabs: (updater: (currentTabs: TerminalTabState[]) => TerminalTabState[]) => void
   setLoadError: (error: string | null) => void
@@ -18,13 +17,14 @@ export function useTerminalSockets({
   terminalTabs,
   activeTerminalAssetId,
   terminalSocketsRef,
-  activeSocketRef,
   firstOutputHandledRef,
   syncTerminalTabs,
   setLoadError,
 }: UseTerminalSocketsProps) {
   const lastTerminalSizeRef = useRef<{ cols: number; rows: number } | null>(null)
   const runtimeApiBaseUrlRef = useRef<string | null>(null)
+  const socketSessionsRef = useRef(new WeakMap<WebSocket, string>())
+  const activeSessionId = terminalTabs.find(tab => tab.assetId === activeTerminalAssetId)?.sessionId
 
   useEffect(() => {
     let active = true
@@ -39,32 +39,24 @@ export function useTerminalSockets({
   }, [])
 
   const sendTerminalInput = useCallback((data: string) => {
-    const socket = activeSocketRef.current
-    if (socket?.readyState !== WebSocket.OPEN) {
+    const socket = terminalSocketsRef.current[activeTerminalAssetId]
+    if (!activeSessionId || socket?.readyState !== WebSocket.OPEN || socketSessionsRef.current.get(socket) !== activeSessionId) {
       return
     }
     socket.send(JSON.stringify({ type: 'input', data }))
-  }, [activeSocketRef])
+  }, [activeSessionId, activeTerminalAssetId, terminalSocketsRef])
 
   const resizeTerminal = useCallback((cols: number, rows: number) => {
     lastTerminalSizeRef.current = { cols, rows }
-    const socket = activeSocketRef.current
-    if (socket?.readyState !== WebSocket.OPEN) {
+    const socket = terminalSocketsRef.current[activeTerminalAssetId]
+    if (!activeSessionId || socket?.readyState !== WebSocket.OPEN || socketSessionsRef.current.get(socket) !== activeSessionId) {
       return
     }
     socket.send(JSON.stringify({ type: 'resize', cols, rows }))
-  }, [activeSocketRef])
+  }, [activeSessionId, activeTerminalAssetId, terminalSocketsRef])
 
   useEffect(() => {
     const currentSockets = terminalSocketsRef.current
-    const activeTab = terminalTabs.find(
-      (item) => item.assetId === activeTerminalAssetId
-    )
-    activeSocketRef.current =
-      activeTab?.sessionId !== null && activeTab?.sessionId !== undefined
-        ? (currentSockets[activeTerminalAssetId] ?? null)
-        : null
-
     for (const tabItem of terminalTabs) {
       if (tabItem.sessionId === null || currentSockets[tabItem.assetId]) {
         continue
@@ -75,20 +67,17 @@ export function useTerminalSockets({
         buildTerminalWebSocketProtocols(),
       )
       currentSockets[tabItem.assetId] = socket
-      if (tabItem.assetId === activeTerminalAssetId) {
-        activeSocketRef.current = socket
-      }
+      socketSessionsRef.current.set(socket, tabItem.sessionId)
+      const isCurrentSocket = () => currentSockets[tabItem.assetId] === socket
 
       socket.addEventListener('open', () => {
-        if (tabItem.assetId === activeTerminalAssetId) {
-          activeSocketRef.current = socket
-        }
-        if (lastTerminalSizeRef.current) {
+        if (isCurrentSocket() && lastTerminalSizeRef.current) {
           socket.send(JSON.stringify({ type: 'resize', ...lastTerminalSizeRef.current }))
         }
       })
 
       socket.addEventListener('message', (event) => {
+        if (!isCurrentSocket()) return
         try {
           const payload = JSON.parse(event.data) as {
             type?: string
@@ -103,7 +92,7 @@ export function useTerminalSockets({
             }
             syncTerminalTabs((currentTabs) =>
               currentTabs.map((item) => {
-                if (item.assetId !== tabItem.assetId) {
+                if (item.assetId !== tabItem.assetId || item.sessionId !== tabItem.sessionId) {
                   return item
                 }
 
@@ -130,7 +119,7 @@ export function useTerminalSockets({
         } catch {
           syncTerminalTabs((currentTabs) =>
             currentTabs.map((item) =>
-              item.assetId === tabItem.assetId
+              item.assetId === tabItem.assetId && item.sessionId === tabItem.sessionId
                 ? { ...item, output: trimTerminalOutput(`${item.output}${String(event.data)}`) }
                 : item
             )
@@ -139,15 +128,12 @@ export function useTerminalSockets({
       })
 
       socket.addEventListener('error', () => {
-        setLoadError('Terminal websocket connection failed.')
+        if (isCurrentSocket()) setLoadError('Terminal websocket connection failed.')
       })
 
       socket.addEventListener('close', () => {
         if (terminalSocketsRef.current[tabItem.assetId] === socket) {
           delete terminalSocketsRef.current[tabItem.assetId]
-        }
-        if (tabItem.assetId === activeTerminalAssetId && activeSocketRef.current === socket) {
-          activeSocketRef.current = null
         }
       })
     }
@@ -168,7 +154,7 @@ export function useTerminalSockets({
         socket.close()
       }
     }
-  }, [activeTerminalAssetId, activeSocketRef, firstOutputHandledRef, setLoadError, syncTerminalTabs, terminalSocketsRef, terminalTabs])
+  }, [firstOutputHandledRef, setLoadError, syncTerminalTabs, terminalSocketsRef, terminalTabs])
 
   useEffect(() => {
     const currentSockets = terminalSocketsRef.current
@@ -184,9 +170,8 @@ export function useTerminalSockets({
           socket.close()
         }
       }
-      activeSocketRef.current = null
     }
-  }, [activeSocketRef, terminalSocketsRef])
+  }, [terminalSocketsRef])
 
   return {
     sendTerminalInput,

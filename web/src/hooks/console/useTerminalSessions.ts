@@ -35,17 +35,48 @@ export function useTerminalSessions({
   const { hostKeyChallenge, answerHostKey, withHostKeyConfirmation } = useHostKeyConfirmation()
   const [connectingAssetIds, setConnectingAssetIds] = useState<number[]>([])
   const connectionRequestsRef = useRef(new Map<number, ReturnType<typeof createTerminalSession>>())
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    const requests = connectionRequestsRef.current
+    return () => {
+      mountedRef.current = false
+      requests.clear()
+    }
+  }, [])
   const connectWithStatus = useCallback((assetId: number, operation: () => ReturnType<typeof createTerminalSession>) => {
     const pending = connectionRequestsRef.current.get(assetId)
     if (pending) return pending
     setConnectingAssetIds((current) => [...current, assetId])
-    const request = withHostKeyConfirmation(assetId, operation).finally(() => {
-      connectionRequestsRef.current.delete(assetId)
-      setConnectingAssetIds((current) => current.filter((id) => id !== assetId))
-    })
+    const request = withHostKeyConfirmation(assetId, operation)
+      .then(async (result) => {
+        if (!mountedRef.current || connectionRequestsRef.current.get(assetId) !== request) {
+          if (result.terminal_id) {
+            try {
+              await closeTerminalSessionApi(result.terminal_id)
+            } catch (error) {
+              console.error('Failed to release a cancelled terminal connection', error)
+              if (mountedRef.current) setLoadError('Failed to release a cancelled terminal connection.')
+            }
+          }
+          throw new DOMException('Terminal connection cancelled', 'AbortError')
+        }
+        return result
+      }, (error: unknown) => {
+        if (!mountedRef.current || connectionRequestsRef.current.get(assetId) !== request) {
+          throw new DOMException('Terminal connection cancelled', 'AbortError')
+        }
+        throw error
+      })
+      .finally(() => {
+        if (connectionRequestsRef.current.get(assetId) === request) {
+          connectionRequestsRef.current.delete(assetId)
+          setConnectingAssetIds((current) => current.filter((id) => id !== assetId))
+        }
+      })
     connectionRequestsRef.current.set(assetId, request)
     return request
-  }, [withHostKeyConfirmation])
+  }, [withHostKeyConfirmation, setLoadError])
   const [terminalTabs, setTerminalTabs] = useState<TerminalTab[]>([
     {
       assetId: LOCAL_TERMINAL_ASSET_ID,
@@ -70,7 +101,6 @@ export function useTerminalSessions({
       output: '',
     },
   ])
-  const terminalSocketRef = useRef<WebSocket | null>(null)
   const hasRestoredTerminalStateRef = useRef(false)
   const firstOutputHandledRef = useRef<Record<number, boolean>>({
     [LOCAL_TERMINAL_ASSET_ID]: false,
@@ -160,6 +190,7 @@ export function useTerminalSessions({
           )
         )
       } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return
         const errorMessage =
           error instanceof Error ? error.message : 'Failed to connect to asset terminal'
         setLoadError(errorMessage)
@@ -181,6 +212,8 @@ export function useTerminalSessions({
 
   const removeTerminalTab = useCallback(
     (assetId: number) => {
+      connectionRequestsRef.current.delete(assetId)
+      setConnectingAssetIds((current) => current.filter((id) => id !== assetId))
       const tab = terminalTabsRef.current.find((item) => item.assetId === assetId)
       const socket = terminalSocketsRef.current[assetId]
       delete terminalSocketsRef.current[assetId]
@@ -239,9 +272,6 @@ export function useTerminalSessions({
       existingSocket.close()
     }
     delete terminalSocketsRef.current[activeTerminalAssetId]
-    if (terminalSocketRef.current === existingSocket) {
-      terminalSocketRef.current = null
-    }
 
     syncTerminalTabs((currentTabs) =>
       currentTabs.map((item) =>
@@ -271,6 +301,7 @@ export function useTerminalSessions({
         )
       )
     } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return
       const errorMessage = error instanceof Error ? error.message : 'Terminal reconnection failed'
       setLoadError(errorMessage)
     }
@@ -295,7 +326,6 @@ export function useTerminalSessions({
     terminalTabs,
     activeTerminalAssetId,
     terminalSocketsRef,
-    activeSocketRef: terminalSocketRef,
     firstOutputHandledRef,
     syncTerminalTabs,
     setLoadError,
@@ -351,6 +381,7 @@ export function useTerminalSessions({
           )
         })
         .catch((error) => {
+          if (error instanceof DOMException && error.name === 'AbortError') return
           const errorMessage = error instanceof Error ? error.message : 'Terminal reconnection failed'
           setLoadError(errorMessage)
           restoredAssetIdsRef.current.delete(tab.assetId)
