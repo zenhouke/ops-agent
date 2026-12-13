@@ -138,6 +138,7 @@ class ConsoleAppService:
         return TaskOrchestrator(self, terminal_service)
 
     def close(self) -> None:
+        self.runtime_manager.close()
         self._mcp_service.close()
 
     def recover_persisted_runtimes(self) -> int:

@@ -43,7 +43,7 @@ function PrefixEditor({ title, description, placeholder, tone, values, inputValu
     <section className="flex flex-col gap-4">
       <div>
         <h5 className="text-[12px] font-bold text-ops-text">{title}</h5>
-        <p className="text-[10px] font-medium text-ops-muted mt-1 tracking-wider opacity-60">{description}</p>
+        <p className="text-[12px] font-medium text-ops-muted mt-1 tracking-wider opacity-60">{description}</p>
       </div>
       <div className="flex items-center gap-3">
         <input
@@ -58,12 +58,12 @@ function PrefixEditor({ title, description, placeholder, tone, values, inputValu
       </div>
       <div className="flex min-h-[44px] flex-wrap gap-2">
         {values.length === 0 ? (
-          <span className="rounded-full border border-dashed border-ops-border/30 px-3 py-1.5 text-[10px] text-ops-muted">{t('settings.noCommandPrefixes')}</span>
+          <span className="rounded-full border border-dashed border-ops-border/30 px-3 py-1.5 text-[12px] text-ops-muted">{t('settings.noCommandPrefixes')}</span>
         ) : values.map((value) => (
           <button
             key={value}
             type="button"
-            className={`rounded-full border px-3 py-1.5 font-mono text-[11px] font-bold transition-colors hover:border-ops-danger/40 hover:text-ops-danger ${accent}`}
+            className={`rounded-full border px-3 py-1.5 font-mono text-[13px] font-bold transition-colors hover:border-ops-danger/40 hover:text-ops-danger ${accent}`}
             onClick={() => onRemove(value)}
             disabled={saving}
             title={t('settings.removePrefix')}
@@ -80,15 +80,15 @@ export function PermissionsSection({ permissionsForm, saving, onFormChange, onSa
   const { t } = useAppearance()
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-5">
       <div className="flex items-center justify-between pb-4 border-b border-ops-border/20">
         <div>
           <h4 className="text-[14px] font-bold text-ops-text">{t('settings.permissionsTitle')}</h4>
-          <p className="text-[10px] font-medium text-ops-muted mt-1 tracking-wider opacity-60">{t('settings.permissionsDescription')}</p>
+          <p className="text-[12px] font-medium text-ops-muted mt-1 tracking-wider opacity-60">{t('settings.permissionsDescription')}</p>
         </div>
       </div>
 
-      <form className="bg-ops-deep/40 p-6 rounded-2xl border border-ops-border/20 flex flex-col gap-8" onSubmit={onSave}>
+      <form className="bg-ops-deep/40 p-6 rounded-2xl border border-ops-border/20 flex flex-col gap-5" onSubmit={onSave}>
         <PrefixEditor
           title={t('settings.deniedCommands')}
           description={t('settings.deniedCommandsDescription')}
@@ -103,7 +103,7 @@ export function PermissionsSection({ permissionsForm, saving, onFormChange, onSa
         />
 
         <div className="flex items-center justify-between gap-3 pt-6 border-t border-ops-border/20">
-          <p className="text-[10px] text-ops-muted max-w-[460px]">{t('settings.prefixMatchHelp')}</p>
+          <p className="text-[12px] text-ops-muted max-w-[460px]">{t('settings.prefixMatchHelp')}</p>
           <button type="submit" className="button button-primary px-8" disabled={saving}>{saving ? t('settings.saving') : t('settings.savePolicy')}</button>
         </div>
       </form>

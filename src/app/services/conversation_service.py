@@ -194,8 +194,40 @@ class ConversationService:
                 )
             return detail
 
+    def update_asset_scope(
+        self,
+        conversation_id: str,
+        *,
+        allowed_asset_ids: list[int],
+        primary_asset_id: int | None = None,
+    ) -> ConversationDetail:
+        """Replace the conversation's allowed asset set (0, 1, or many assets)."""
+        normalized = sorted({int(asset_id) for asset_id in allowed_asset_ids})
+        with self._lock:
+            detail = self.get_conversation(conversation_id)
+            if not normalized:
+                detail.asset_id = None
+                detail.scope_mode = "multi"
+                detail.allowed_asset_ids = []
+            elif len(normalized) == 1:
+                detail.asset_id = normalized[0]
+                detail.scope_mode = "single"
+                detail.allowed_asset_ids = normalized
+            else:
+                detail.asset_id = (
+                    int(primary_asset_id)
+                    if primary_asset_id is not None and int(primary_asset_id) in normalized
+                    else normalized[0]
+                )
+                detail.scope_mode = "multi"
+                detail.allowed_asset_ids = normalized
+            detail.updated_at = self._utc_now()
+            self._write_detail(detail)
+            self._upsert_summary(detail)
+            return detail
+
     def allow_asset(self, conversation_id: str, asset_id: int) -> ConversationDetail:
-        """Persist an explicitly approved asset, promoting a single-device task if needed."""
+        """Persist an explicitly approved asset for an unbound conversation."""
         with self._lock:
             detail = self.get_conversation(conversation_id)
             allowed_asset_ids = self._normalized_allowed_asset_ids(detail)

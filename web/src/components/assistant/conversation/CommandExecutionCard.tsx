@@ -66,8 +66,8 @@ function StructuredTerminalToolOutput({ output }: { output: TerminalToolOutput }
     return (
       <div className="rounded-[4px] border border-ops-cyan/20 bg-ops-deep/70 p-2.5 shadow-inner">
         <div className="mb-2 flex items-center justify-between gap-3 border-b border-ops-border/20 pb-2">
-          <span className="text-[9px] font-bold tracking-[0.1em] text-ops-cyan/85">Visible assets</span>
-          <span className="rounded-[4px] border border-ops-cyan/25 bg-ops-cyan/10 px-1.5 py-0.5 text-[9px] font-bold tracking-[0.08em] text-ops-cyan">{assets.length} found</span>
+          <span className="text-[12px] font-bold tracking-[0.1em] text-ops-cyan/85">Visible assets</span>
+          <span className="rounded-[4px] border border-ops-cyan/25 bg-ops-cyan/10 px-1.5 py-0.5 text-[12px] font-bold tracking-[0.08em] text-ops-cyan">{assets.length} found</span>
         </div>
         <div className="grid gap-2 md:grid-cols-2">
           {assets.map((asset) => {
@@ -77,9 +77,9 @@ function StructuredTerminalToolOutput({ output }: { output: TerminalToolOutput }
               <div key={`${assetId ?? asset.name}`} className="rounded-[4px] border border-ops-border/20 bg-ops-panel/35 px-2.5 py-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="truncate text-[12px] font-bold text-ops-text/88">{asset.name || `asset-${assetId ?? ''}`}</span>
-                  <span className="shrink-0 rounded-[3px] border border-ops-border/25 bg-ops-deep/60 px-1.5 py-0.5 text-[9px] font-bold tracking-[0.08em] text-ops-muted/70">{assetType}</span>
+                  <span className="shrink-0 rounded-[3px] border border-ops-border/25 bg-ops-deep/60 px-1.5 py-0.5 text-[12px] font-bold tracking-[0.08em] text-ops-muted/70">{assetType}</span>
                 </div>
-                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-ops-muted/62">
+                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[12px] text-ops-muted/62">
                   {assetId !== undefined ? <span className="font-mono">id:{assetId}</span> : null}
                   {asset.connectable !== undefined ? <span>{asset.connectable ? 'connectable' : 'unavailable'}</span> : null}
                   {(asset.tags ?? []).slice(0, 3).map((tag) => <span key={tag} className="rounded-[3px] bg-ops-deep/70 px-1.5 py-0.5">{tag}</span>)}
@@ -98,14 +98,14 @@ function StructuredTerminalToolOutput({ output }: { output: TerminalToolOutput }
       <div className="rounded-[4px] border border-ops-cyan/20 bg-ops-deep/70 p-2.5 shadow-inner">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-ops-border/20 pb-2">
           <div className="flex items-center gap-2">
-            <span className="text-[9px] font-bold uppercase tracking-[0.1em] text-ops-cyan/85">{output.kind ?? 'network'} collection</span>
-            {output.vendor ? <span className="rounded-[3px] border border-ops-cyan/20 bg-ops-cyan/8 px-1.5 py-0.5 text-[9px] font-bold text-ops-cyan/80">{output.vendor}</span> : null}
+            <span className="text-[12px] font-bold uppercase tracking-[0.1em] text-ops-cyan/85">{output.kind ?? 'network'} collection</span>
+            {output.vendor ? <span className="rounded-[3px] border border-ops-cyan/20 bg-ops-cyan/8 px-1.5 py-0.5 text-[12px] font-bold text-ops-cyan/80">{output.vendor}</span> : null}
           </div>
-          <span className="text-[9px] font-bold text-ops-muted/60">{records.length} records · {output.deviceType ?? 'unknown driver'}</span>
+          <span className="text-[12px] font-bold text-ops-muted/60">{records.length} records · {output.deviceType ?? 'unknown driver'}</span>
         </div>
         <div className="mb-2 flex flex-wrap gap-1.5">
           {(output.sources ?? []).map((source, index) => (
-            <span key={`${source.command}-${index}`} className={`rounded-[3px] border px-1.5 py-0.5 font-mono text-[9px] ${source.parsed ? 'border-ops-green/20 text-ops-green/75' : 'border-ops-warning/25 text-ops-warning/80'}`}>
+            <span key={`${source.command}-${index}`} className={`rounded-[3px] border px-1.5 py-0.5 font-mono text-[12px] ${source.parsed ? 'border-ops-green/20 text-ops-green/75' : 'border-ops-warning/25 text-ops-warning/80'}`}>
               {source.command ?? 'command'} · {source.parsed ? `${source.recordCount ?? 0} parsed` : source.error || 'raw fallback'}
             </span>
           ))}
@@ -117,7 +117,7 @@ function StructuredTerminalToolOutput({ output }: { output: TerminalToolOutput }
               return (
                 <div key={index} className="rounded-[4px] border border-ops-border/20 bg-ops-panel/30 px-2.5 py-2">
                   {visibleEntries.map(([key, value]) => (
-                    <div key={key} className="flex gap-2 text-[10px] leading-relaxed">
+                    <div key={key} className="flex gap-2 text-[12px] leading-relaxed">
                       <span className="w-28 shrink-0 truncate text-ops-muted/55">{key}</span>
                       <span className="min-w-0 break-all font-mono text-ops-text/78">{Array.isArray(value) ? value.join(', ') : String(value)}</span>
                     </div>
@@ -126,7 +126,7 @@ function StructuredTerminalToolOutput({ output }: { output: TerminalToolOutput }
               )
             })}
           </div>
-        ) : <div className="text-[10px] text-ops-muted/58">No structured records; inspect source status above.</div>}
+        ) : <div className="text-[12px] text-ops-muted/58">No structured records; inspect source status above.</div>}
       </div>
     )
   }
@@ -135,13 +135,13 @@ function StructuredTerminalToolOutput({ output }: { output: TerminalToolOutput }
   return (
     <div className={`rounded-[4px] border p-2.5 shadow-inner ${isError ? 'border-ops-danger/30 bg-ops-danger/8' : 'border-ops-warning/30 bg-ops-warning/8'}`}>
       <div className="mb-2 flex items-center justify-between gap-3">
-        <span className={`text-[9px] font-black uppercase tracking-[0.16em] ${isError ? 'text-ops-danger' : 'text-ops-warning'}`}>Terminal request</span>
-        <span className={`rounded-[4px] border px-1.5 py-0.5 text-[9px] font-bold tracking-[0.08em] ${isError ? 'border-ops-danger/30 text-ops-danger' : 'border-ops-warning/30 text-ops-warning'}`}>{output.status.replace(/_/g, ' ')}</span>
+        <span className={`text-[12px] font-black uppercase tracking-[0.16em] ${isError ? 'text-ops-danger' : 'text-ops-warning'}`}>Terminal request</span>
+        <span className={`rounded-[4px] border px-1.5 py-0.5 text-[12px] font-bold tracking-[0.08em] ${isError ? 'border-ops-danger/30 text-ops-danger' : 'border-ops-warning/30 text-ops-warning'}`}>{output.status.replace(/_/g, ' ')}</span>
       </div>
       {output.assetName ? <div className="text-[12px] font-bold text-ops-text/88">{output.assetName}</div> : null}
-      {output.reason ? <p className="mt-1 m-0 whitespace-pre-wrap text-[11px] leading-relaxed text-ops-muted/72">{output.reason}</p> : null}
-      {output.message ? <p className="mt-1 m-0 whitespace-pre-wrap text-[11px] leading-relaxed text-ops-muted/72">{output.message}</p> : null}
-      <div className="mt-2 flex flex-wrap gap-2 font-mono text-[10px] text-ops-muted/58">
+      {output.reason ? <p className="mt-1 m-0 whitespace-pre-wrap text-[13px] leading-relaxed text-ops-muted/72">{output.reason}</p> : null}
+      {output.message ? <p className="mt-1 m-0 whitespace-pre-wrap text-[13px] leading-relaxed text-ops-muted/72">{output.message}</p> : null}
+      <div className="mt-2 flex flex-wrap gap-2 font-mono text-[12px] text-ops-muted/58">
         {output.assetId !== undefined ? <span>asset:{output.assetId}</span> : null}
         {output.requestId ? <span>request:{output.requestId.slice(0, 8)}</span> : null}
       </div>
@@ -251,13 +251,13 @@ export function CommandExecutionCard({
           </div>
 
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="text-[9px] font-bold tracking-[0.1em] text-ops-muted/50">{isCommandTool ? t('conversation.command') : t('conversation.toolCall')}</span>
+            <span className="text-[12px] font-bold tracking-[0.1em] text-ops-muted/50">{isCommandTool ? t('conversation.command') : t('conversation.toolCall')}</span>
             <code className={`truncate font-mono text-[12px] ${isRunning ? 'text-ops-cyan' : 'text-ops-text/82'}`}>
               {toolSummary || (isCommandTool ? t('conversation.unknownCommand') : t('conversation.unknownTool'))}
             </code>
-            {targetLabel ? <span className="truncate text-[10px] font-semibold text-ops-muted/60">目标：{targetLabel}</span> : null}
+            {targetLabel ? <span className="truncate text-[12px] font-semibold text-ops-muted/60">目标：{targetLabel}</span> : null}
             {usesNetworkManagementChannel ? (
-              <span className="truncate text-[10px] font-semibold text-ops-cyan/70">
+              <span className="truncate text-[12px] font-semibold text-ops-cyan/70">
                 {t('conversation.agentManagementChannel')}{deviceVendor ? ` · ${deviceVendor}` : ''}
               </span>
             ) : null}
@@ -266,17 +266,17 @@ export function CommandExecutionCard({
 
         <div className="flex items-center gap-3">
           {hasExecutionResult ? (
-            <div className={`flex items-center gap-1.5 rounded-[4px] border px-2 py-0.5 text-[9px] font-bold tracking-[0.08em] ${executionSucceeded ? 'border-ops-green/25 bg-ops-green/8 text-ops-green' : 'border-ops-danger/30 bg-ops-danger/8 text-ops-danger'}`}>
+            <div className={`flex items-center gap-1.5 rounded-[4px] border px-2 py-0.5 text-[12px] font-bold tracking-[0.08em] ${executionSucceeded ? 'border-ops-green/25 bg-ops-green/8 text-ops-green' : 'border-ops-danger/30 bg-ops-danger/8 text-ops-danger'}`}>
               <div className={`h-1.5 w-1.5 rounded-full ${executionSucceeded ? 'bg-ops-green' : 'bg-ops-danger'}`} />
               {executionSucceeded ? t('conversation.success') : t('conversation.errorCode', { code: String(exitCode) })}
             </div>
           ) : approvalStatus ? (
-            <div className={`flex items-center gap-1.5 rounded-[4px] border px-2 py-0.5 text-[9px] font-bold tracking-[0.08em] ${approvalStatus === 'approved' ? 'border-ops-green/25 bg-ops-green/8 text-ops-green' : approvalStatus === 'rejected' ? 'border-ops-danger/30 bg-ops-danger/8 text-ops-danger' : 'border-ops-warning/35 bg-ops-warning/10 text-ops-warning'}`}>
+            <div className={`flex items-center gap-1.5 rounded-[4px] border px-2 py-0.5 text-[12px] font-bold tracking-[0.08em] ${approvalStatus === 'approved' ? 'border-ops-green/25 bg-ops-green/8 text-ops-green' : approvalStatus === 'rejected' ? 'border-ops-danger/30 bg-ops-danger/8 text-ops-danger' : 'border-ops-warning/35 bg-ops-warning/10 text-ops-warning'}`}>
               <span className={`h-1.5 w-1.5 rounded-full ${approvalStatus === 'approved' ? 'bg-ops-green' : approvalStatus === 'rejected' ? 'bg-ops-danger' : 'animate-pulse bg-ops-warning'}`} />
               {approvalStatus === 'approved' ? t('conversation.authorized') : approvalStatus === 'rejected' ? t('conversation.denied') : t('conversation.needsApproval')}
             </div>
           ) : (
-            <div className="flex items-center gap-1.5 rounded-[4px] border border-ops-cyan/30 bg-ops-cyan/8 px-2 py-0.5 text-[9px] font-bold tracking-[0.08em] text-ops-cyan">
+            <div className="flex items-center gap-1.5 rounded-[4px] border border-ops-cyan/30 bg-ops-cyan/8 px-2 py-0.5 text-[12px] font-bold tracking-[0.08em] text-ops-cyan">
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-ops-cyan" />
               {isGenerating ? '命令生成中，尚未执行' : isDraft ? '未提交执行' : t('conversation.running')}
             </div>
@@ -304,7 +304,7 @@ export function CommandExecutionCard({
       {isExpanded && (
         <div className="mt-3 flex flex-col gap-3 border-t border-ops-border/20 pt-3 animate-in fade-in slide-in-from-top-1 duration-200">
           <div className="flex flex-col gap-1.5">
-            <span className="text-[9px] font-black uppercase tracking-[0.16em] text-ops-muted/48">{isCommandTool ? t('conversation.commandPayload') : t('conversation.toolArgs')}</span>
+            <span className="text-[12px] font-black uppercase tracking-[0.16em] text-ops-muted/48">{isCommandTool ? t('conversation.commandPayload') : t('conversation.toolArgs')}</span>
             <code className="block whitespace-pre-wrap break-all rounded-[4px] border border-ops-border/30 bg-ops-deep/80 px-3 py-2.5 font-mono text-[12px] leading-relaxed text-ops-text/90 shadow-inner">
               {isCommandTool ? displayCommand : argsJson}
             </code>
@@ -319,11 +319,11 @@ export function CommandExecutionCard({
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3 3.5 19h17L12 3Z" /><path d="M12 8v5" /><path d="M12 17h.01" /></svg>
                   </div>
                   <div>
-                    <div className="text-[10px] font-bold tracking-[0.1em] text-ops-warning">{t('conversation.riskCheckpoint')}</div>
+                    <div className="text-[12px] font-bold tracking-[0.1em] text-ops-warning">{t('conversation.riskCheckpoint')}</div>
                     <div className="mt-0.5 text-[12px] font-semibold text-ops-text">{t('conversation.needsOperatorApproval', { kind: isCommandTool ? t('conversation.commandKind') : t('conversation.toolCallKind') })}</div>
                   </div>
                 </div>
-                <span className="rounded-[4px] border border-ops-warning/30 bg-ops-deep/60 px-2 py-0.5 text-[9px] font-bold tracking-[0.08em] text-ops-warning/85">{t('conversation.needsApproval')}</span>
+                <span className="rounded-[4px] border border-ops-warning/30 bg-ops-deep/60 px-2 py-0.5 text-[12px] font-bold tracking-[0.08em] text-ops-warning/85">{t('conversation.needsApproval')}</span>
               </div>
 
               {(message?.text || args.explanation || approvalEvent?.reason) && <div className="mb-3 rounded-[4px] border border-ops-warning/20 bg-ops-deep/55 px-3 py-2 text-[12px] leading-relaxed text-ops-text/78">{message?.text || args.explanation || approvalEvent?.reason}</div>}
@@ -339,8 +339,8 @@ export function CommandExecutionCard({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <span />
                 <div className="flex items-center gap-2">
-                  <button type="button" onClick={() => onReject?.(decisionNote.trim() || undefined)} className="rounded-[4px] border border-ops-danger/30 bg-ops-danger/8 px-3 py-1.5 text-[10px] font-bold tracking-[0.08em] text-ops-danger transition-all duration-200 hover:border-ops-danger/45 hover:bg-ops-danger/12 active:scale-95">{t('conversation.reject')}</button>
-                  <button type="button" onClick={() => onApprove?.(undefined, decisionNote.trim() || undefined)} className="rounded-[4px] border border-ops-warning/45 bg-ops-warning px-3 py-1.5 text-[10px] font-bold tracking-[0.08em] text-ops-deep transition-all duration-200 hover:bg-ops-warning/85 active:scale-95">{t('conversation.approveOnce')}</button>
+                  <button type="button" onClick={() => onReject?.(decisionNote.trim() || undefined)} className="rounded-[4px] border border-ops-danger/30 bg-ops-danger/8 px-3 py-1.5 text-[12px] font-bold tracking-[0.08em] text-ops-danger transition-all duration-200 hover:border-ops-danger/45 hover:bg-ops-danger/12 active:scale-95">{t('conversation.reject')}</button>
+                  <button type="button" onClick={() => onApprove?.(undefined, decisionNote.trim() || undefined)} className="rounded-[4px] border border-ops-warning/45 bg-ops-warning px-3 py-1.5 text-[12px] font-bold tracking-[0.08em] text-ops-deep transition-all duration-200 hover:bg-ops-warning/85 active:scale-95">{t('conversation.approveOnce')}</button>
                 </div>
               </div>
             </section>
@@ -348,7 +348,7 @@ export function CommandExecutionCard({
 
           {hasExecutionResult && (
             <div className="flex flex-col gap-1.5">
-              <span className="text-[9px] font-bold tracking-[0.1em] text-ops-muted/60">{t('conversation.executionOutput')}</span>
+              <span className="text-[12px] font-bold tracking-[0.1em] text-ops-muted/60">{t('conversation.executionOutput')}</span>
               {structuredOutput ? <StructuredTerminalToolOutput output={structuredOutput} /> : <OutputBlock text={outputText || t('conversation.noOutput')} />}
             </div>
           )}
@@ -357,8 +357,8 @@ export function CommandExecutionCard({
 
       {!isExpanded && hasExecutionResult && (
         <div className="mt-1.5 ml-9 flex items-center gap-2 overflow-hidden border-t border-ops-border/10 pt-1.5">
-          <span className="shrink-0 text-[9px] font-bold tracking-[0.05em] text-ops-muted/40">{t('conversation.output')}</span>
-          <span className="truncate font-mono text-[11px] text-ops-muted/60">
+          <span className="shrink-0 text-[12px] font-bold tracking-[0.05em] text-ops-muted/40">{t('conversation.output')}</span>
+          <span className="truncate font-mono text-[13px] text-ops-muted/60">
             {outputText.split('\n').filter(l => l.trim()).pop() || outputText.slice(-100) || t('conversation.noOutput')}
           </span>
         </div>

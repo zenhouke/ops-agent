@@ -51,11 +51,11 @@ export function AssetSidebar({ connectingAssetIds, assets, groups, conversationS
       <div className="flex h-full min-w-[248px] flex-col">
         <div className="flex h-10 items-center justify-between border-b border-ops-border/25 bg-ops-deep/55 px-3">
           <div className="flex min-w-0 items-center gap-2">
-            <h2 className="truncate text-[11px] font-semibold text-ops-text">
+            <h2 className="truncate text-[13px] font-semibold text-ops-text">
               {activeSection === 'assets' ? t('assets.nodes') : activeSection === 'jumpserver' ? t('management.jumpServerAssets') : t('conversation.taskHistory')}
             </h2>
             {activeSection === 'conversations' && visibleConversations.length > 0 ? (
-              <span className="rounded border border-ops-border/30 px-1.5 py-0.5 text-[9px] leading-none text-ops-muted/70">
+              <span className="rounded border border-ops-border/30 px-1.5 py-0.5 text-[12px] leading-none text-ops-muted/70">
                 {visibleConversations.length}
               </span>
             ) : null}

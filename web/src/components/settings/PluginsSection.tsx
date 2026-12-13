@@ -38,13 +38,13 @@ export function PluginsSection() {
       <div className="flex items-start justify-between gap-4 border-b border-ops-border/20 pb-4">
         <div>
           <h4 className="text-[14px] font-bold text-ops-text">{t('settings.pluginsTitle')}</h4>
-          <p className="mt-1 text-[10px] font-medium tracking-wider text-ops-muted opacity-60">
+          <p className="mt-1 text-[12px] font-medium tracking-wider text-ops-muted opacity-60">
             {t('settings.pluginsDescription')}
           </p>
         </div>
         <button
           type="button"
-          className="rounded-lg border border-ops-cyan/30 bg-ops-cyan/10 px-3 py-2 text-[10px] font-bold tracking-widest text-ops-cyan transition-colors hover:bg-ops-cyan/20 disabled:opacity-50"
+          className="rounded-lg border border-ops-cyan/30 bg-ops-cyan/10 px-3 py-2 text-[12px] font-bold text-ops-cyan transition-colors hover:bg-ops-cyan/20 disabled:opacity-50"
           disabled={loading}
           onClick={() => void load(true)}
         >
@@ -59,7 +59,7 @@ export function PluginsSection() {
           [t('settings.tools'), toolCount],
         ].map(([label, value]) => (
           <div key={String(label)} className="rounded-xl border border-ops-border/15 bg-ops-deep/30 px-4 py-3">
-            <div className="text-[9px] font-bold tracking-widest text-ops-muted">{label}</div>
+            <div className="text-[12px] font-bold text-ops-muted">{label}</div>
             <div className="mt-1 font-mono text-lg font-bold text-ops-cyan">{value}</div>
           </div>
         ))}
@@ -86,31 +86,31 @@ export function PluginsSection() {
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <strong className="text-[13px] text-ops-text">{plugin.name}</strong>
-                <span className="rounded border border-ops-border/20 px-2 py-0.5 font-mono text-[9px] text-ops-muted">
+                <span className="rounded border border-ops-border/20 px-2 py-0.5 font-mono text-[12px] text-ops-muted">
                   {plugin.version}
                 </span>
-                <span className={`rounded border px-2 py-0.5 text-[9px] font-bold tracking-wider ${plugin.valid && plugin.enabled ? 'border-ops-emerald/20 bg-ops-emerald/10 text-ops-emerald' : 'border-red-500/20 bg-red-500/10 text-red-300'}`}>
+                <span className={`rounded border px-2 py-0.5 text-[12px] font-bold tracking-wider ${plugin.valid && plugin.enabled ? 'border-ops-emerald/20 bg-ops-emerald/10 text-ops-emerald' : 'border-red-500/20 bg-red-500/10 text-red-300'}`}>
                   {plugin.valid && plugin.enabled ? t('settings.enabled') : t('settings.disabled')}
                 </span>
               </div>
-              <p className="mt-2 text-[11px] leading-5 text-ops-muted">{plugin.description || t('settings.noDescription')}</p>
+              <p className="mt-2 text-[13px] leading-5 text-ops-muted">{plugin.description || t('settings.noDescription')}</p>
             </div>
-            <div className="text-right text-[9px] tracking-wider text-ops-muted">
+            <div className="text-right text-[12px] tracking-wider text-ops-muted">
               <div>{plugin.source === 'builtin' ? t('settings.builtinPlugin') : t('settings.localPlugin')}</div>
               <div>{formatDateTime(plugin.updatedAt, timestampFormatter, plugin.updatedAt)}</div>
             </div>
           </div>
 
-          {plugin.error ? <div className="mt-4 rounded-lg bg-red-500/10 p-3 text-[11px] text-red-300">{plugin.error}</div> : null}
+          {plugin.error ? <div className="mt-4 rounded-lg bg-red-500/10 p-3 text-[13px] text-red-300">{plugin.error}</div> : null}
           {plugin.tools.length ? (
             <div className="mt-4 grid gap-2">
               {plugin.tools.map((tool) => (
                 <div key={tool.exposedName} className="rounded-xl border border-ops-border/10 bg-ops-deep/30 px-4 py-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-mono text-[10px] font-bold text-ops-cyan">{tool.exposedName}</span>
-                    <span className="text-[9px] text-ops-muted">{tool.assetTypes.join(' · ') || t('settings.allAssets')}</span>
+                    <span className="font-mono text-[12px] font-bold text-ops-cyan">{tool.exposedName}</span>
+                    <span className="text-[12px] text-ops-muted">{tool.assetTypes.join(' · ') || t('settings.allAssets')}</span>
                   </div>
-                  <p className="mt-1 text-[10px] leading-4 text-ops-muted">{tool.description}</p>
+                  <p className="mt-1 text-[12px] leading-4 text-ops-muted">{tool.description}</p>
                 </div>
               ))}
             </div>

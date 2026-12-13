@@ -53,7 +53,7 @@ export function TerminalHeader({
               >
                 <button
                   type="button"
-                  className={`flex min-w-0 items-center px-2.5 py-1.5 font-mono text-[10px] font-medium ${isActive ? 'text-ops-text' : 'text-ops-muted/60'
+                  className={`flex min-w-0 items-center px-2.5 py-1.5 font-mono text-[12px] font-medium ${isActive ? 'text-ops-text' : 'text-ops-muted/60'
                     }`}
                   onClick={() => onSelectTab(tabAsset.id)}
                   title={label}
@@ -61,7 +61,7 @@ export function TerminalHeader({
                   <span className="truncate">{label}</span>
                   {connectingAssetIds.includes(tabAsset.id) ? <span className="ml-2 shrink-0 text-ops-cyan">连接中…</span> : null}
                   {isNetwork ? (
-                    <span className="ml-1.5 shrink-0 rounded-[3px] border border-ops-border/30 bg-ops-deep/60 px-1 py-px text-[8px] font-bold tracking-[0.06em] text-ops-muted/65">
+                    <span className="ml-1.5 shrink-0 rounded-[3px] border border-ops-border/30 bg-ops-deep/60 px-1 py-px text-[11px] font-bold tracking-[0.06em] text-ops-muted/65">
                       {t('terminal.interactiveChannel')}
                     </span>
                   ) : null}
@@ -111,12 +111,12 @@ export function TerminalHeader({
       </div>
 
       {busyCommand ? (
-        <div className="flex items-center gap-3 border-t border-ops-warning/30 bg-ops-warning/5 px-3 py-1.5 text-[9px] text-ops-warning animate-in slide-in-from-top duration-300">
+        <div className="flex items-center gap-3 border-t border-ops-warning/30 bg-ops-warning/5 px-3 py-1.5 text-[12px] text-ops-warning animate-in slide-in-from-top duration-300">
           <div className="flex items-center gap-2 shrink-0">
             <span className="h-2 w-2 rounded-full bg-ops-warning shadow-glow animate-pulse" />
             <span className="font-bold tracking-[0.1em]">{t('terminal.transmissionInProgress')}</span>
           </div>
-          <code className="min-w-0 flex-1 truncate font-mono text-[11px] text-ops-text/80 bg-ops-warning/10 px-2 py-0.5 rounded border border-ops-warning/20" title={busyCommand}>
+          <code className="min-w-0 flex-1 truncate font-mono text-[13px] text-ops-text/80 bg-ops-warning/10 px-2 py-0.5 rounded border border-ops-warning/20" title={busyCommand}>
             {busyCommand}
           </code>
         </div>

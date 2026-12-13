@@ -27,7 +27,7 @@ export function ExtensionsWorkspace() {
             <button
               key={tab}
               type="button"
-              className={`rounded px-3 py-1.5 text-[10px] font-medium transition-all duration-200 active:scale-95 ${activeTab === tab ? 'bg-ops-text text-ops-bg' : 'text-ops-muted hover:bg-ops-panel hover:text-ops-text'}`}
+              className={`rounded px-3 py-1.5 text-[12px] font-medium transition-all duration-200 active:scale-95 ${activeTab === tab ? 'bg-ops-text text-ops-bg' : 'text-ops-muted hover:bg-ops-panel hover:text-ops-text'}`}
               onClick={() => setActiveTab(tab)}
             >
               {t(`settings.${tab}`)}

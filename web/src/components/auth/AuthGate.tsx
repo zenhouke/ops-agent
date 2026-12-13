@@ -6,12 +6,19 @@ import {
   setApiAccessToken,
   verifyApiAccessToken,
 } from '../../api/client'
+import { isDesktop } from '../../desktop'
+import { DesktopSection } from '../settings/DesktopSection'
+import { useAppearance } from '../../hooks/useAppearance'
+import en from '../../i18n/locales/desktop.en.json'
+import zh from '../../i18n/locales/desktop.zh.json'
 
 type AuthGateProps = {
   children: ReactNode
 }
 
 export function AuthGate({ children }: AuthGateProps) {
+  const { language } = useAppearance()
+  const text = language === 'zh-CN' ? zh : en
   const [authorized, setAuthorized] = useState(false)
   const [loading, setLoading] = useState(true)
   const [token, setToken] = useState('')
@@ -29,8 +36,9 @@ export function AuthGate({ children }: AuthGateProps) {
         if (!getApiAccessToken()) return
         await verifyApiAccessToken()
         if (active) setAuthorized(true)
-      } catch {
+      } catch (reason) {
         setApiAccessToken(null)
+        if (active && isDesktop()) setError(String(reason))
       } finally {
         if (active) setLoading(false)
       }
@@ -59,6 +67,12 @@ export function AuthGate({ children }: AuthGateProps) {
   }
 
   if (authorized) return children
+  if (isDesktop()) return <main className="flex min-h-screen items-center justify-center bg-ops-bg p-6 text-ops-text">
+    <div className="w-full max-w-xl space-y-4"><p role="status">{loading ? text.working : text.startup}</p>
+      {error ? <p role="alert" className="break-words text-ops-danger">{error}</p> : null}
+      {!loading ? <DesktopSection /> : null}
+    </div>
+  </main>
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-ops-bg p-6">

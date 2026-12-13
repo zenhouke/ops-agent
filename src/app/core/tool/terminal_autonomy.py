@@ -154,7 +154,24 @@ class RequestTerminalSessionHandler:
             if manager:
                 yield from manager.update(tool_output=output)
             return False, output
-        scope_expansion_required = asset_id not in state.context.allowed_asset_ids
+        allowed_asset_ids = state.context.allowed_asset_ids
+        if allowed_asset_ids and asset_id not in allowed_asset_ids:
+            output = _json_tool_output(
+                "request_terminal_session",
+                "rejected",
+                {
+                    "assetId": asset_id,
+                    "allowedAssetIds": list(allowed_asset_ids),
+                    "message": (
+                        "Asset is outside the assets selected for this conversation. "
+                        "Refuse execution on unselected assets and ask the user to select the asset in the chat dialog if access is needed."
+                    ),
+                },
+            )
+            if manager:
+                yield from manager.update(tool_output=output)
+            return False, output
+        scope_expansion_required = asset_id not in allowed_asset_ids
         asset = self._catalog.get_asset(asset_id)
         if asset is None or asset.id is None:
             output = _json_tool_output("request_terminal_session", "error", {"assetId": asset_id, "message": "Asset is not visible or does not exist."})

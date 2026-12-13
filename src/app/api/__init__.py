@@ -112,6 +112,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
             await asyncio.to_thread(operations_service.close)
             get_operations_service.cache_clear()
             get_console_app_service().close()
+            await asyncio.to_thread(get_terminal_service().close)
             shutdown_telemetry()
 
 

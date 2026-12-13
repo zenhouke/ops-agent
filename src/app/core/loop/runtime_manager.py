@@ -37,6 +37,13 @@ class LoopRuntimeManager(RuntimeExecutionMixin, RuntimePersistenceMixin):
     def _now(self) -> datetime:
         return datetime.now(UTC)
 
+    def close(self, terminal_service=None) -> None:
+        with self._state_lock:
+            identifiers = [identifier for identifier, runtime in self._by_runtime.items()
+                           if not runtime.state.is_terminal()]
+        for identifier in identifiers:
+            self.cancel(identifier, terminal_service=terminal_service)
+
     def _hash_token(self, token: str) -> str:
         return hashlib.sha256(token.encode("utf-8")).hexdigest()
 

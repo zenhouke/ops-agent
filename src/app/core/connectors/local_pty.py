@@ -4,6 +4,7 @@ import select
 import signal
 import subprocess
 import threading
+import time
 from pathlib import Path
 
 from app.core.connectors.execution import ExecutionContext, ExecutionEvent, ExecutionResult
@@ -266,6 +267,19 @@ class LocalPtyConnector:
             active_execution_ids = list(self._execution_processes)
         for execution_id in active_execution_ids:
             self.cancel_execution(execution_id)
+        with self._execution_lock:
+            processes = list(self._execution_processes.values())
+        for process in processes:
+            try:
+                process.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                if platform.system() == 'Windows':
+                    process.kill()
+                else:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
         if platform.system() == "Windows":
             if self._process is not None:
                 self._process.terminate()
@@ -276,8 +290,15 @@ class LocalPtyConnector:
             self._fd = None
         if self._pid is not None:
             try:
-                os.kill(self._pid, 15)
-                os.waitpid(self._pid, 0)
+                os.killpg(self._pid, signal.SIGTERM)
+                deadline = time.monotonic() + 1
+                while time.monotonic() < deadline:
+                    if os.waitpid(self._pid, os.WNOHANG)[0]:
+                        break
+                    time.sleep(0.02)
+                else:
+                    os.killpg(self._pid, signal.SIGKILL)
+                    os.waitpid(self._pid, 0)
             except ChildProcessError:
                 pass
             except ProcessLookupError:

@@ -60,8 +60,8 @@ export function AssetList({ organizationTree = false, connectingAssetIds = [], a
 
   return (
     <div className="flex h-full flex-col bg-ops-deep/50" aria-label={t('assets.hostConnectionList')} onMouseLeave={() => setMenuAssetId(null)}>
-      {organizationTree && visibleAssets.length > 0 ? <div className="flex items-center justify-between px-3 py-2 text-[10px] text-ops-muted/70"><span>按组织浏览 · {visibleAssets.length} 台资产</span><button type="button" className="text-ops-cyan/80 hover:text-ops-cyan" onClick={() => setExpandedOrganizations({})}>全部收起</button></div> : null}
-      {visibleAssets.length === 0 ? <p className="text-center py-10 text-ops-muted text-[11px]  tracking-widest font-medium opacity-50">{t('assets.emptyWorkspace')}</p> : null}
+      {organizationTree && visibleAssets.length > 0 ? <div className="flex items-center justify-between px-3 py-2 text-[12px] text-ops-muted/70"><span>按组织浏览 · {visibleAssets.length} 台资产</span><button type="button" className="text-ops-cyan/80 hover:text-ops-cyan" onClick={() => setExpandedOrganizations({})}>全部收起</button></div> : null}
+      {visibleAssets.length === 0 ? <p className="text-center py-10 text-ops-muted text-[13px]  tracking-widest font-medium opacity-50">{t('assets.emptyWorkspace')}</p> : null}
       {assetGroups.map((group) => {
         const groupKey = String(group.id)
         const groupAssets = groupedAssets[groupKey] ?? []
@@ -76,10 +76,10 @@ export function AssetList({ organizationTree = false, connectingAssetIds = [], a
               <button type="button" aria-expanded={expanded} aria-controls={`organization-assets-${groupKey}`} title={group.instanceLabel ? `${group.instanceLabel} / ${group.label}` : group.label} className={`flex w-full items-center gap-2 border-y border-ops-border/20 px-3 py-3 text-left hover:bg-ops-panel/70 ${expanded ? 'bg-ops-cyan/5' : 'bg-ops-bg/35'}`} onClick={() => setExpandedOrganizations((current) => ({ ...current, [groupKey]: !expanded }))}>
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={`shrink-0 text-ops-muted transition-transform ${expanded ? 'rotate-90' : ''}`} aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className="shrink-0 text-ops-cyan/80" aria-hidden="true"><rect x="8" y="2" width="8" height="6" rx="1" /><path d="M12 8v5M4 16v-3h16v3" /><rect x="1" y="16" width="6" height="6" rx="1" /><rect x="9" y="16" width="6" height="6" rx="1" /><rect x="17" y="16" width="6" height="6" rx="1" /></svg>
-                <span className="min-w-0 flex-1"><span className="block truncate text-[11px] font-semibold text-ops-text">{group.label}</span>{group.instanceLabel ? <span className="mt-0.5 block truncate text-[9px] font-normal text-ops-muted/55">{group.instanceLabel}</span> : null}</span>
-                <span className="rounded border border-ops-border/30 px-1.5 py-0.5 text-[9px] text-ops-muted">{groupAssets.length}</span>
+                <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-semibold text-ops-text">{group.label}</span>{group.instanceLabel ? <span className="mt-0.5 block truncate text-[12px] font-normal text-ops-muted/55">{group.instanceLabel}</span> : null}</span>
+                <span className="rounded border border-ops-border/30 px-1.5 py-0.5 text-[12px] text-ops-muted">{groupAssets.length}</span>
               </button>
-            </h3> : <h3 className="border-y border-ops-border/20 bg-ops-bg/35 px-3 py-1.5 text-[9px] font-bold tracking-[0.1em] text-ops-muted/65">{group.label}</h3>}
+            </h3> : <h3 className="border-y border-ops-border/20 bg-ops-bg/35 px-3 py-1.5 text-[12px] font-bold tracking-[0.1em] text-ops-muted/65">{group.label}</h3>}
             <ul id={`organization-assets-${groupKey}`} hidden={!expanded} className={`${expanded ? 'flex' : 'hidden'} flex-col list-none m-0 p-0 ${organizationTree ? 'ml-5 border-l border-ops-cyan/15' : ''}`}>
               {groupAssets.map((asset) => {
                 const selected = asset.id === selectedAssetId
@@ -124,7 +124,7 @@ export function AssetList({ organizationTree = false, connectingAssetIds = [], a
                       <div className="absolute right-2 top-8 z-20 w-40 overflow-hidden rounded-[5px] border border-ops-border/45 bg-ops-panel shadow-xl backdrop-blur-md animate-in fade-in zoom-in duration-200" role="menu" aria-label={t('assets.operations', { name: asset.name })}>
                         <button
                           type="button"
-                          className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[11px] font-bold tracking-wide text-ops-text transition-all duration-200 hover:bg-ops-cyan hover:text-ops-bg active:scale-95"
+                          className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] font-bold tracking-wide text-ops-text transition-all duration-200 hover:bg-ops-cyan hover:text-ops-bg active:scale-95"
                           role="menuitem"
                           onClick={() => {
                             onEditAsset?.(asset)
@@ -136,7 +136,7 @@ export function AssetList({ organizationTree = false, connectingAssetIds = [], a
                         </button>
                         <button
                           type="button"
-                          className="flex w-full items-center gap-2.5 border-t border-ops-border/20 px-3 py-2 text-left text-[11px] font-bold tracking-wide text-ops-danger transition-all duration-200 hover:bg-ops-danger hover:text-ops-deep active:scale-95"
+                          className="flex w-full items-center gap-2.5 border-t border-ops-border/20 px-3 py-2 text-left text-[13px] font-bold tracking-wide text-ops-danger transition-all duration-200 hover:bg-ops-danger hover:text-ops-deep active:scale-95"
                           role="menuitem"
                           onClick={() => {
                             onDeleteAssetConfirm?.(asset)

@@ -305,18 +305,24 @@ export function useAgentRun({
       const activeConversation = conversationId
         ? conversationSummaries.find((item) => item.id === conversationId)
         : undefined
-      const unbound = !activeConversation || activeConversation.assetId === null
-      const selectedAssetAllowed = activeConversation?.allowedAssetIds.includes(selectedAsset.id) ?? false
+      const allowedAssetIds = activeConversation?.allowedAssetIds ?? []
+      const unbound = !activeConversation || allowedAssetIds.length === 0
       if (!conversationId) {
         conversationId = await createConversation()
-      } else if (activeConversation && !unbound && !selectedAssetAllowed) {
-        conversationId = await createConversation(selectedAsset.id, 'single')
       }
       if (!conversationId) throw new Error('No active conversation available for agent run.')
+      const runAssetId = unbound
+        ? null
+        : allowedAssetIds.includes(selectedAsset.id)
+          ? selectedAsset.id
+          : (activeConversation?.assetId ?? allowedAssetIds[0] ?? null)
+      const runTerminalId = runAssetId !== null && runAssetId === selectedAsset.id
+        ? (activeTerminalTab?.sessionId ?? null)
+        : null
       updateRun(conversationId, () => ({
         conversationId: conversationId!,
         title: activeConversationId === conversationId ? activeConversationTitle || '当前会话' : '后台会话',
-        assetId: unbound ? 0 : selectedAsset.id, assetName: unbound ? '未指定设备' : selectedAsset.name, runtimeId: null,
+        assetId: runAssetId ?? 0, assetName: runAssetId === null ? '未指定设备' : (runAssetId === selectedAsset.id ? selectedAsset.name : `资产 #${runAssetId}`), runtimeId: null,
         status: 'running', hasUnread: false, pendingApprovalToken: null, pendingApprovalKey: null, saveStatus: 'saving',
       }))
       const userEventId = createUserEventId()
@@ -327,7 +333,7 @@ export function useAgentRun({
       const controller = new AbortController()
       abortControllersRef.current.set(conversationId, controller)
       intentionalCancellationsRef.current.delete(conversationId)
-      const stream = await streamRunAgent(runPrompt, unbound ? null : selectedAsset.id, unbound ? null : (activeTerminalTab?.sessionId ?? null), selectedModel, conversationId, userEventId, selectedSkillName, mode, controller.signal)
+      const stream = await streamRunAgent(runPrompt, runAssetId, runTerminalId, selectedModel, conversationId, userEventId, selectedSkillName, mode, controller.signal)
       const result = await processStream(conversationId, stream)
       runtimeId = result.runtimeId
       lastSequence = result.lastSequence

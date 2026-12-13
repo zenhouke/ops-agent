@@ -143,7 +143,7 @@ export function ConversationList({ items, activeConversationId, runs, onSelect, 
             return (
               <section key={groupKey} className="mb-3" aria-labelledby={`conversation-group-${groupKey}`}>
                 <div className="flex h-7 items-center gap-2 px-2" id={`conversation-group-${groupKey}`}>
-                  <span className="text-[10px] font-semibold tracking-[0.08em] text-ops-muted/65">{groupLabels[groupKey]}</span>
+                  <span className="text-[12px] font-semibold tracking-[0.08em] text-ops-muted/65">{groupLabels[groupKey]}</span>
                   <span className="h-px flex-1 bg-ops-border/20" aria-hidden="true" />
                 </div>
                 <ul className="space-y-0.5" role="list">
@@ -179,7 +179,7 @@ export function ConversationList({ items, activeConversationId, runs, onSelect, 
                               {displayTitle}
                             </span>
                           </div>
-                          <div className="mt-2 flex min-w-0 items-center gap-1.5 pl-[22px] text-[9px] text-ops-muted/60">
+                          <div className="mt-2 flex min-w-0 items-center gap-1.5 pl-[22px] text-[12px] text-ops-muted/60">
                             <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${status.dotClassName}`} aria-hidden="true" />
                             <span className={`shrink-0 font-medium ${status.textClassName}`}>{status.label}</span>
                             <span aria-hidden="true">·</span>
@@ -214,7 +214,7 @@ export function ConversationList({ items, activeConversationId, runs, onSelect, 
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 3h9l3 3v15H6z" /><path d="M9 12h6" /></svg>
               </div>
               <div className="text-xs font-semibold text-ops-text">{t('conversation.noTasks')}</div>
-              <div className="mt-1.5 text-[10px] leading-5 text-ops-muted/70">{t('conversation.noTasksDescription')}</div>
+              <div className="mt-1.5 text-[12px] leading-5 text-ops-muted/70">{t('conversation.noTasksDescription')}</div>
             </div>
           </div>
         )}

@@ -227,6 +227,11 @@ class ConversationCreateResponse(BaseModel):
     events: list[dict] = Field(default_factory=list)
 
 
+class ConversationAssetScopeUpdateRequest(BaseModel):
+    allowed_asset_ids: list[int] = Field(default_factory=list, max_length=200)
+    primary_asset_id: int | None = None
+
+
 class ConversationRewriteRequest(BaseModel):
     before_event_id: str
 

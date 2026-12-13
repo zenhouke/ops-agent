@@ -323,17 +323,51 @@ def scenario_cross_asset_discovery_requires_approval() -> None:
     catalog = MagicMock()
     catalog.list_assets.return_value = candidates
     catalog.get_asset.return_value = candidates[0]
+    # Bound conversation [1] must hard-reject requests for unselected asset 2.
+    with TemporaryDirectory(prefix="ops-bound-reject-eval-") as tmp:
+        conversations = ConversationService(Path(tmp))
+        conversation = conversations.create_conversation(None, asset_id=1)
+        manager = LoopRuntimeManager(tools_factory=lambda _: [ListAssetsHandler(catalog), RequestTerminalSessionHandler(manager, catalog=catalog)], runtime_store=MagicMock())
+        ctx = loop_state("eval-bound-reject", "请直接登录交换机 2 查看配置").context
+        ctx.asset_id = 1
+        ctx.conversation_id = conversation.id
+        ctx.conversation_primary_asset_id = 1
+        ctx.conversation_scope_mode = "single"
+        ctx.allowed_asset_ids = [1]
+        state = manager.create_runtime(conversation_id=conversation.id, asset_id=1, terminal_id=None, context=ctx)
+        terminal = MagicMock()
+
+        class BoundProvider:
+            calls = 0
+            def stream_complete(self, *, config, request):
+                self.calls += 1
+                if self.calls == 1:
+                    yield LLMCompletionChunk(tool_calls=[LLMToolCall(id="bound-1", name="request_terminal_session", arguments={"asset_id": 2, "reason": "检查交换机", "intent": "remote_execution_required"})], finish_reason="tool_calls")
+                    return
+                tool_content = next(m.content for m in reversed(request.messages) if m.role == "tool")
+                assert '"status":"rejected"' in tool_content, tool_content
+                yield LLMCompletionChunk(delta="已拒绝访问未选中的资产。", finish_reason="stop")
+
+        agent_loop_module.build_llm_provider = lambda config: BoundProvider()
+        events = list(manager.run(runtime_id=ctx.runtime_id, terminal_service=terminal))
+        assert state.phase == "completed"
+        assert not any(event.get("kind") == "terminal_session_request" for event in events)
+        assert ctx.allowed_asset_ids == [1]
+        terminal.open_session.assert_not_called()
+
+    # Unbound conversation [] allows discovery and requires explicit approval for asset 2.
     for approved in (False, True):
         with TemporaryDirectory(prefix="ops-discovery-eval-") as tmp:
             conversations = ConversationService(Path(tmp))
-            conversation = conversations.create_conversation(None, asset_id=1)
+            conversation = conversations.create_conversation(None, asset_id=None)
             manager = LoopRuntimeManager(tools_factory=lambda _: [ListAssetsHandler(catalog), RequestTerminalSessionHandler(manager, catalog=catalog)], runtime_store=MagicMock())
             ctx = loop_state(f"eval-cross-device-{approved}", "服务器网络不通，不知道接在哪台交换机，请通过 JumpServer 查").context
-            ctx.asset_id = 1
+            ctx.asset_id = 0
             ctx.conversation_id = conversation.id
-            ctx.conversation_primary_asset_id = 1
-            ctx.allowed_asset_ids = [1]
-            state = manager.create_runtime(conversation_id=conversation.id, asset_id=1, terminal_id=None, context=ctx)
+            ctx.conversation_primary_asset_id = None
+            ctx.conversation_scope_mode = "multi"
+            ctx.allowed_asset_ids = []
+            state = manager.create_runtime(conversation_id=conversation.id, asset_id=0, terminal_id=None, context=ctx)
             terminal = MagicMock()
             terminal.open_session.return_value = {"terminal_id": "core-terminal", "channel": None}
             terminal.get_shell_kind.return_value = "huawei"
@@ -350,8 +384,7 @@ def scenario_cross_asset_discovery_requires_approval() -> None:
                         assert output["assets"][0]["access_via"] == "jumpserver"
                         name, args = "request_terminal_session", {"asset_id": 2, "reason": "机房 A 的核心设备候选，需查询 ARP/MAC", "intent": "remote_execution_required"}
                     else:
-                        assert ctx.conversation_scope_mode == ("multi" if approved else "single")
-                        assert ctx.allowed_asset_ids == ([1, 2] if approved else [1])
+                        assert ctx.allowed_asset_ids == ([2] if approved else [])
                         yield LLMCompletionChunk(delta="下一步需验证服务器接入端口。", finish_reason="stop")
                         return
                     yield LLMCompletionChunk(tool_calls=[LLMToolCall(id=f"discover-{self.calls}", name=name, arguments=args)], finish_reason="tool_calls")
@@ -360,7 +393,7 @@ def scenario_cross_asset_discovery_requires_approval() -> None:
             agent_loop_module.build_llm_provider = lambda config: provider
             events = list(manager.run(runtime_id=ctx.runtime_id, terminal_service=terminal))
             assert state.phase == "waiting_terminal_approval"
-            assert ctx.conversation_scope_mode == "single" and ctx.allowed_asset_ids == [1]
+            assert ctx.allowed_asset_ids == []
             assert ExecuteCommandHandler._scope_error(state, 2) is not None
             terminal.open_session.assert_not_called()
             event = next(event for event in events if event.get("kind") == "terminal_session_request")
@@ -380,8 +413,7 @@ def scenario_cross_asset_discovery_requires_approval() -> None:
             assert terminal.open_session.call_count == int(approved)
             assert (ExecuteCommandHandler._scope_error(state, 2) is None) == approved
             restored = ConversationService(Path(tmp)).get_conversation(conversation.id)
-            assert restored.scope_mode == ("multi" if approved else "single")
-            assert restored.asset_id == 1 and restored.allowed_asset_ids == ([1, 2] if approved else [1])
+            assert restored.asset_id is None and restored.allowed_asset_ids == ([2] if approved else [])
 
 
 

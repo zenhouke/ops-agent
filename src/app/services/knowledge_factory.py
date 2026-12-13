@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -11,11 +10,11 @@ from app.services.knowledge_service import KnowledgeService
 from app.services.model_service import ModelService
 from app.services.redaction_service import RedactionService
 from app.services.knowledge_extraction_service import KnowledgeExtractionService
+from app.services.storage_paths import storage_directory
 
 
 def _conversation_base_dir() -> Path:
-    configured = os.getenv("OPS_AGENT_CONVERSATIONS_DIR", "")
-    return Path(configured) if configured else Path.cwd() / ".ops-agent" / "conversations"
+    return storage_directory('OPS_AGENT_CONVERSATIONS_DIR', 'conversations')
 
 
 @lru_cache(maxsize=1)
@@ -25,8 +24,7 @@ def get_knowledge_extraction_service() -> KnowledgeExtractionService:
 
 
 def _knowledge_base_dir() -> Path:
-    configured = os.getenv("OPS_AGENT_KNOWLEDGE_DIR", "")
-    return Path(configured) if configured else Path.cwd() / ".ops-agent" / "knowledge"
+    return storage_directory('OPS_AGENT_KNOWLEDGE_DIR', 'knowledge')
 
 
 

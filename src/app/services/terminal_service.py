@@ -46,6 +46,7 @@ class TerminalSessionRuntime:
     state: str = "created"
     connection_ids: set[str] = field(default_factory=set)
     last_detached_at: datetime | None = None
+    output_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
 class TerminalService:
     SESSION_TTL = timedelta(minutes=15)
@@ -127,12 +128,24 @@ class TerminalService:
         closed = anyio.Event()
         send_lock = anyio.Lock()
         try:
-            buffered_output = self.read_buffered_output(terminal_id)
+            with self._state_lock:
+                buffered_output = self.read_buffered_output(terminal_id)
+                output_cursor = self.get_output_cursor(terminal_id)
             if buffered_output:
                 await channel.send_json({"type": "output", "data": buffered_output})
             async with anyio.create_task_group() as task_group:
-                task_group.start_soon(self._receive_channel_input, terminal_id, runtime, channel, closed, send_lock)
-                task_group.start_soon(self._send_terminal_output, terminal_id, runtime, channel, closed, send_lock)
+                async def send_output() -> None:
+                    try:
+                        await self._send_terminal_output(terminal_id, runtime, channel, closed, send_lock, output_cursor)
+                    finally:
+                        task_group.cancel_scope.cancel()
+                async def receive_input() -> None:
+                    try:
+                        await self._receive_channel_input(terminal_id, runtime, channel, closed, send_lock)
+                    finally:
+                        task_group.cancel_scope.cancel()
+                task_group.start_soon(receive_input)
+                task_group.start_soon(send_output)
         except (TerminalChannelClosed, RuntimeError):
             pass
         except Exception as exc:
@@ -177,23 +190,46 @@ class TerminalService:
         finally:
             closed.set()
 
-    async def _send_terminal_output(self, terminal_id: str, runtime: TerminalSessionRuntime, channel: TerminalChannel, closed, send_lock) -> None:
-        while True:
-            output = await run_sync(runtime.session_manager.read)
+    def _poll_terminal_output(self, terminal_id: str, runtime: TerminalSessionRuntime, cursor: int) -> tuple[int, str] | None:
+        # All subscribers replay one shared log. Serialize destructive connector reads
+        # with log insertion so each chunk is recorded once, in connector order.
+        with runtime.output_lock:
+            with self._state_lock:
+                if self._sessions.get(terminal_id) is not runtime:
+                    return None
+            output = runtime.session_manager.read()
+            with self._state_lock:
+                if self._sessions.get(terminal_id) is not runtime:
+                    return None
+                if output:
+                    self._append_output(terminal_id, output)
+                chunks = self._output_buffers.get(terminal_id)
+                if (chunks and cursor < chunks[0][0] - 1) or (
+                    not chunks and cursor < self.get_output_cursor(terminal_id)
+                ):
+                    raise BufferError("Terminal output replay expired. Reconnect to refresh the terminal.")
+                return self.read_output_since(terminal_id, cursor)
+
+    async def _send_terminal_output(self, terminal_id: str, runtime: TerminalSessionRuntime, channel: TerminalChannel, closed, send_lock, cursor: int = 0) -> None:
+        while not closed.is_set():
+            try:
+                result = await run_sync(self._poll_terminal_output, terminal_id, runtime, cursor)
+            except BufferError as exc:
+                async with send_lock:
+                    await channel.send_json({"type": "error", "message": str(exc)})
+                await channel.close(code=1013)
+                return
+            if result is None:
+                await channel.close(code=1000)
+                return
+            cursor, output = result
             if output:
-                filtered_output = await run_sync(self._append_output, terminal_id, output)
                 try:
-                    if filtered_output:
-                        async with send_lock:
-                            await channel.send_json({"type": "output", "data": filtered_output})
+                    async with send_lock:
+                        await channel.send_json({"type": "output", "data": output})
                 except (TerminalChannelClosed, RuntimeError):
                     closed.set()
                     return
-            if closed.is_set():
-                final_output = await run_sync(runtime.session_manager.read)
-                if final_output:
-                    await run_sync(self._append_output, terminal_id, final_output)
-                return
             await anyio.sleep(0.02)
 
     def close_session(self, terminal_id: str) -> bool:
@@ -209,6 +245,15 @@ class TerminalService:
                 store.pop(terminal_id, None)
         runtime.session_manager.close()
         return True
+
+    def close(self) -> None:
+        with self._state_lock:
+            identifiers = list(self._sessions)
+        for identifier in identifiers:
+            try:
+                self.close_session(identifier)
+            except Exception:
+                logger.exception('Failed to close a terminal during shutdown')
 
     def get_session(self, terminal_id: str):
         runtime = self._sessions.get(terminal_id)

@@ -6,6 +6,7 @@ from sqlmodel import Session
 from app.api.schemas import (
     ConversationAppendEventsRequest,
     ConversationAppendEventsResponse,
+    ConversationAssetScopeUpdateRequest,
     ConversationRewriteRequest,
     ConversationRewriteResponse,
     ConversationContextStatusView,
@@ -37,28 +38,38 @@ def create_conversation(
     payload: ConversationCreateRequest,
     session: Session = Depends(get_session),
 ) -> ConversationCreateResponse:
-    allowed_asset_ids = [] if payload.asset_id is None else (
-        sorted({payload.asset_id, *payload.allowed_asset_ids})
-        if payload.scope_mode == "multi"
-        else [payload.asset_id]
-    )
+    if payload.allowed_asset_ids:
+        asset_id_set: set[int] = {int(candidate) for candidate in payload.allowed_asset_ids}
+        if payload.asset_id is not None:
+            asset_id_set.add(int(payload.asset_id))
+        allowed_asset_ids: list[int] = sorted(asset_id_set)
+        asset_id: int | None = int(payload.asset_id) if payload.asset_id is not None else allowed_asset_ids[0]
+        scope_mode = "single" if len(allowed_asset_ids) == 1 else "multi"
+    elif payload.asset_id is None:
+        allowed_asset_ids = []
+        asset_id = None
+        scope_mode = "multi"
+    else:
+        allowed_asset_ids = [int(payload.asset_id)]
+        asset_id = int(payload.asset_id)
+        scope_mode = "single"
     missing_asset_ids = [
-        asset_id
-        for asset_id in allowed_asset_ids
-        if asset_id != 0 and get_asset_record(session, asset_id) is None
+        candidate_id
+        for candidate_id in allowed_asset_ids
+        if candidate_id != 0 and get_asset_record(session, candidate_id) is None
     ]
     if missing_asset_ids:
         raise HTTPException(
             status_code=404,
-            detail=f"Assets not found: {', '.join(str(asset_id) for asset_id in missing_asset_ids)}",
+            detail=f"Assets not found: {', '.join(str(candidate_id) for candidate_id in missing_asset_ids)}",
         )
     service = get_conversation_service()
     from app.composition import get_console_app_service
     runtime_manager = get_console_app_service().runtime_manager
     summary = service.create_conversation(
         selected_model=payload.selected_model,
-        asset_id=payload.asset_id,
-        scope_mode=payload.scope_mode,
+        asset_id=asset_id,
+        scope_mode=scope_mode,
         allowed_asset_ids=allowed_asset_ids,
         can_reuse=lambda conversation_id: not runtime_manager.list_runtimes(conversation_id),
     )
@@ -66,6 +77,47 @@ def create_conversation(
         conversation=ConversationSummaryView.model_validate(summary.__dict__),
         events=[],
     )
+
+
+@router.patch("/api/conversations/{conversation_id}/assets", response_model=ConversationSummaryView)
+def update_conversation_assets(
+    conversation_id: str,
+    payload: ConversationAssetScopeUpdateRequest,
+    session: Session = Depends(get_session),
+) -> ConversationSummaryView:
+    from app.composition import get_console_app_service
+
+    active_runtimes = [
+        runtime
+        for runtime in get_console_app_service().runtime_manager.list_runtimes(conversation_id)
+        if not runtime.state.is_terminal()
+    ]
+    if active_runtimes:
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot change conversation asset scope while an agent run is active.",
+        )
+    normalized_ids = sorted({int(candidate_id) for candidate_id in payload.allowed_asset_ids})
+    missing_asset_ids = [
+        candidate_id
+        for candidate_id in normalized_ids
+        if candidate_id != 0 and get_asset_record(session, candidate_id) is None
+    ]
+    if missing_asset_ids:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Assets not found: {', '.join(str(candidate_id) for candidate_id in missing_asset_ids)}",
+        )
+    service = get_conversation_service()
+    try:
+        detail = service.update_asset_scope(
+            conversation_id,
+            allowed_asset_ids=normalized_ids,
+            primary_asset_id=payload.primary_asset_id,
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Conversation not found") from exc
+    return ConversationSummaryView.model_validate(service.to_summary(detail).__dict__)
 
 
 @router.get("/api/conversations/{conversation_id}", response_model=ConversationDetailView)

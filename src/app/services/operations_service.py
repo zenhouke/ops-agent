@@ -109,6 +109,23 @@ class OperationsService:
             self._refresh_inspections()
             return deepcopy(self._jobs[job_id])
 
+    def latest_attempt(self, job_id: str) -> dict[str, Any]:
+        with self._lock:
+            # The original operation remains the stable root of a scheduled invocation.
+            children = {job.get("retryOf"): job["id"] for job in self._jobs.values() if job.get("retryOf")}
+            visited: set[str] = set()
+            while job_id in children:
+                if job_id in visited:
+                    raise ValueError("Inspection retry chain contains a cycle.")
+                visited.add(job_id)
+                job_id = children[job_id]
+            return self.get(job_id)
+
+    def cancel_latest_attempt(self, job_id: str) -> dict[str, Any]:
+        with self._lock:
+            # Resolve and cancel under one lock so retry cannot transfer ownership between them.
+            return self.cancel(self.latest_attempt(job_id)["id"])
+
     def validate(self, kind: str, payload: dict[str, Any]) -> None:
         if kind not in {"sync", "topology", "inspection"}:
             raise ValueError("不支持的后台任务类型。")

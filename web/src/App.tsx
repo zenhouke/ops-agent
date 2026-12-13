@@ -5,10 +5,10 @@ import { getStoredTaskTerminalLayout, getStoredTerminalOpen } from './appLayoutS
 import { AssetModals, type AssetModalsRef } from './components/assets/AssetModals'
 import { AssetSidebar } from './components/assets/AssetSidebar'
 import { AssistantPanel } from './components/assistant/AssistantPanel'
-import { MultiAssetTaskDialog } from './components/assistant/MultiAssetTaskDialog'
 import { ManagementWorkspacePanel, type ManagementWorkspace } from './components/management/ManagementWorkspacePanel'
 import { ActivityRail, type PrimaryWorkspace, type WorkspaceSection } from './components/layout/ActivityRail'
 import { LoadingState } from './components/layout/LoadingState'
+import { DesktopRecovery } from './components/layout/DesktopRecovery'
 import { TopBar } from './components/layout/TopBar'
 import { StatusBar } from './components/layout/StatusBar'
 import { TerminalPanel } from './components/terminal/TerminalPanel'
@@ -59,6 +59,7 @@ export function App() {
     syncConversationRuntimes,
     refreshConversationList,
     createConversation,
+    updateConversationAssets,
     rewriteConversation,
     deleteConversation,
     upsertConversationSummary,
@@ -112,9 +113,7 @@ export function App() {
   const [taskTerminalLayout, setTaskTerminalLayout] = useState(getStoredTaskTerminalLayout)
   const [activeWorkspaceSection, setActiveWorkspaceSection] = useState<WorkspaceSection>('assets')
   const [managementWorkspace, setManagementWorkspace] = useState<ManagementWorkspace | null>(null)
-  const [multiAssetDialogOpen, setMultiAssetDialogOpen] = useState(false)
-  const [multiAssetCreating, setMultiAssetCreating] = useState(false)
-  const [multiAssetError, setMultiAssetError] = useState<string | null>(null)
+  const [assetScopeSaving, setAssetScopeSaving] = useState(false)
   const {
     activeModal,
     setActiveModal,
@@ -299,14 +298,52 @@ export function App() {
     t,
   ])
 
+  const handleChangeSelectedAssetIds = useCallback(async (nextAssetIds: number[]) => {
+    if (isRunActive || assetScopeSaving) return
+    setLoadError(null)
+    setAssetScopeSaving(true)
+    try {
+      const preferredPrimaryId = selectedAsset && nextAssetIds.includes(selectedAsset.id)
+        ? selectedAsset.id
+        : (nextAssetIds[0] ?? null)
+      if (!activeConversationId) {
+        await createConversation(
+          preferredPrimaryId,
+          nextAssetIds.length === 1 ? 'single' : 'multi',
+          nextAssetIds,
+        )
+      } else {
+        await updateConversationAssets(activeConversationId, nextAssetIds, preferredPrimaryId)
+      }
+      if (preferredPrimaryId !== null) {
+        selectAsset(preferredPrimaryId)
+      }
+    } catch (error: unknown) {
+      setLoadError(error instanceof Error ? error.message : '更新任务资产范围失败。')
+    } finally {
+      setAssetScopeSaving(false)
+    }
+  }, [
+    activeConversationId,
+    assetScopeSaving,
+    createConversation,
+    isRunActive,
+    selectAsset,
+    selectedAsset,
+    setLoadError,
+    updateConversationAssets,
+  ])
+
   const renderAssistantPanel = () => {
     return (
       <AssistantPanel
         conversationSummaries={conversationSummaries}
         activeConversationId={activeConversationId}
         activeConversationTitle={activeConversationTitle}
-        conversationScopeMode={activeConversation?.scopeMode ?? 'single'}
-        allowedAssetCount={activeConversation?.allowedAssetIds.length ?? 0}
+        assets={bootstrap.assets}
+        selectedAssetIds={activeConversation?.allowedAssetIds ?? []}
+        assetScopeSaving={assetScopeSaving}
+        onChangeSelectedAssetIds={handleChangeSelectedAssetIds}
         backgroundRuns={backgroundRuns}
         events={events}
         eventWindow={eventWindow}
@@ -317,7 +354,6 @@ export function App() {
         models={bootstrap.modelOptions}
         selectedModel={selectedModel}
         prompt={prompt}
-        selectedAsset={conversationAsset}
         contextStatus={contextStatus}
         loadError={loadError}
         conversationSaveStatus={conversationSaveStatus}
@@ -335,10 +371,6 @@ export function App() {
           })
         }}
         onCreateConversation={() => void createConversation().then(() => setPrompt(''))}
-        onCreateMultiAssetConversation={() => {
-          setMultiAssetError(null)
-          setMultiAssetDialogOpen(true)
-        }}
         onSelectConversation={(conversationId) => {
           void loadConversation(conversationId).then((conversation) => {
             if (conversation.assetId !== null) selectAsset(conversation.assetId)
@@ -389,6 +421,7 @@ export function App() {
 
   return (
     <div className="desktop-app-shell">
+      <DesktopRecovery />
       <TopBar
         assets={bootstrap.assets}
         selectedAsset={conversationAsset}
@@ -586,35 +619,6 @@ export function App() {
         }}
         onDeleteAsset={deleteAsset}
       />
-
-      {multiAssetDialogOpen && selectedAsset ? (
-        <MultiAssetTaskDialog
-          assets={bootstrap.assets}
-          initialPrimaryAssetId={selectedAsset.id}
-          creating={multiAssetCreating}
-          error={multiAssetError}
-          onClose={() => {
-            if (multiAssetCreating) return
-            setMultiAssetDialogOpen(false)
-            setMultiAssetError(null)
-          }}
-          onCreate={async (primaryAssetId, allowedAssetIds) => {
-            setMultiAssetCreating(true)
-            setMultiAssetError(null)
-            try {
-              await createConversation(primaryAssetId, 'multi', allowedAssetIds)
-              selectAsset(primaryAssetId)
-              setManagementWorkspace(null)
-              setActiveWorkspaceSection('assets')
-              setMultiAssetDialogOpen(false)
-            } catch (error: unknown) {
-              setMultiAssetError(error instanceof Error ? error.message : '创建多资产任务失败。')
-            } finally {
-              setMultiAssetCreating(false)
-            }
-          }}
-        />
-      ) : null}
 
       {hostKeyChallenge ? <HostKeyConfirmDialog key={hostKeyChallenge.token} challenge={hostKeyChallenge} onAnswer={answerHostKey} /> : null}
 

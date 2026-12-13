@@ -17,7 +17,7 @@ export function OperationPanel({ operation, onRefresh, onOpenConversation, onOpe
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a'); link.href = url; link.download = `${operation.kind}-${operation.id}.json`; link.click(); URL.revokeObjectURL(url)
   }
-  return <div className="rounded border border-ops-border/35 bg-ops-deep/40 p-3 text-[11px]">
+  return <div className="rounded border border-ops-border/35 bg-ops-deep/40 p-3 text-[13px]">
     <div className="flex flex-wrap items-center justify-between gap-2"><strong>{labels[operation.status] ?? operation.status} · {operation.completed}/{operation.total}</strong><time className="text-ops-muted">{new Date(operation.createdAt).toLocaleString()}</time></div>
     <p className="my-2 break-words text-ops-muted">{operation.message}</p>
     <progress className="h-1.5 w-full accent-cyan-400" aria-label="任务进度" value={operation.completed} max={Math.max(operation.total, 1)} />

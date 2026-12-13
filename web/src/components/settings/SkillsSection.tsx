@@ -29,35 +29,35 @@ function SkillCard({ skill }: { skill: SkillPackage }) {
           <div className="flex min-w-0 flex-col gap-1.5">
             <div className="flex flex-wrap items-center gap-3">
               <strong className="text-[13px] font-bold text-ops-text tracking-tight break-all">{skill.name}</strong>
-              <span className={`px-2 py-0.5 text-[9px] font-bold tracking-widest rounded-md border ${statusClasses}`}>{statusLabel}</span>
+              <span className={`px-2 py-0.5 text-[12px] font-bold rounded-md border ${statusClasses}`}>{statusLabel}</span>
             </div>
-            <p className="text-[11px] text-ops-muted leading-5">{skill.description || t('settings.noDescription')}</p>
+            <p className="text-[13px] text-ops-muted leading-5">{skill.description || t('settings.noDescription')}</p>
           </div>
         </div>
 
         <dl className="grid gap-3 sm:grid-cols-2">
           <div className="flex flex-col gap-1 rounded-xl border border-ops-border/10 bg-ops-deep/30 px-4 py-3">
-            <dt className="text-[10px] font-bold tracking-widest text-ops-muted/70">{t('settings.path')}</dt>
-            <dd className="font-mono text-[11px] text-ops-text break-all">{skill.path}</dd>
+            <dt className="text-[12px] font-bold text-ops-muted/70">{t('settings.path')}</dt>
+            <dd className="font-mono text-[13px] text-ops-text break-all">{skill.path}</dd>
           </div>
           <div className="flex flex-col gap-1 rounded-xl border border-ops-border/10 bg-ops-deep/30 px-4 py-3">
-            <dt className="text-[10px] font-bold tracking-widest text-ops-muted/70">{t('settings.updated')}</dt>
-            <dd className="text-[11px] text-ops-text">{formatDateTime(skill.updatedAt, timestampFormatter, skill.updatedAt)}</dd>
+            <dt className="text-[12px] font-bold text-ops-muted/70">{t('settings.updated')}</dt>
+            <dd className="text-[13px] text-ops-text">{formatDateTime(skill.updatedAt, timestampFormatter, skill.updatedAt)}</dd>
           </div>
           <div className="flex flex-col gap-1 rounded-xl border border-ops-border/10 bg-ops-deep/30 px-4 py-3">
-            <dt className="text-[10px] font-bold tracking-widest text-ops-muted/70">{t('settings.bodySize')}</dt>
-            <dd className="text-[11px] text-ops-text">{formatBodySize(skill.bodySize)}</dd>
+            <dt className="text-[12px] font-bold text-ops-muted/70">{t('settings.bodySize')}</dt>
+            <dd className="text-[13px] text-ops-text">{formatBodySize(skill.bodySize)}</dd>
           </div>
           <div className="flex flex-col gap-1 rounded-xl border border-ops-border/10 bg-ops-deep/30 px-4 py-3">
-            <dt className="text-[10px] font-bold tracking-widest text-ops-muted/70">{t('settings.status')}</dt>
-            <dd className={skill.valid ? 'text-[11px] text-ops-emerald' : 'text-[11px] text-red-400'}>{statusLabel}</dd>
+            <dt className="text-[12px] font-bold text-ops-muted/70">{t('settings.status')}</dt>
+            <dd className={skill.valid ? 'text-[13px] text-ops-emerald' : 'text-[13px] text-red-400'}>{statusLabel}</dd>
           </div>
         </dl>
 
         {!skill.valid && skill.error ? (
           <div className="rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3">
-            <div className="text-[10px] font-bold tracking-widest text-red-300">{t('settings.loadError')}</div>
-            <div className="mt-1 text-[11px] text-red-200 break-words">{skill.error}</div>
+            <div className="text-[12px] font-bold text-red-300">{t('settings.loadError')}</div>
+            <div className="mt-1 text-[13px] text-red-200 break-words">{skill.error}</div>
           </div>
         ) : null}
       </div>
@@ -71,13 +71,13 @@ export function SkillsSection({ skills, loading, error, onRetry }: SkillsSection
   const invalidCount = skills.length - validCount
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-5">
       <div className="flex items-center justify-between pb-4 border-b border-ops-border/20">
         <div>
           <h4 className="text-[14px] font-bold text-ops-text">{t('settings.skillsTitle')}</h4>
-          <p className="text-[10px] font-medium text-ops-muted mt-1 tracking-wider opacity-60">{t('settings.skillsDescription')}</p>
+          <p className="text-[12px] font-medium text-ops-muted mt-1 tracking-wider opacity-60">{t('settings.skillsDescription')}</p>
         </div>
-        <div className="text-right text-[10px] font-medium tracking-wider text-ops-muted opacity-70">
+        <div className="text-right text-[12px] font-medium tracking-wider text-ops-muted opacity-70">
           <div>{t('settings.total')}: {skills.length}</div>
           <div>{t('settings.valid')}: {validCount} / {t('settings.invalid')}: {invalidCount}</div>
         </div>

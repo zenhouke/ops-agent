@@ -157,20 +157,21 @@ function AssetFormModal({ mode, form, assets, targetAsset, groups, sshKeys, seri
   const isUsedAsProxy = targetAsset ? assets.some((a) => a.proxyAssetId === targetAsset.id) : false
   const proxyCandidates = assets.filter((asset) => isProxyCandidate(asset, targetAsset?.id ?? null))
   const proxySelectorDisabled = !supportsSshProxyTarget(form.assetKind) || isUsedAsProxy
+  const hasAdvancedNetwork = Boolean(form.proxyAssetId) || (form.proxyType !== 'inherit' && form.proxyType !== 'none')
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ops-bg/60 backdrop-blur-md animate-in fade-in duration-300" role="presentation">
-      <form className="w-[520px] max-w-[90vw] max-h-[90vh] overflow-y-auto bg-ops-panel/90 border border-ops-border/40 rounded-2xl p-8 shadow-2xl flex flex-col gap-6 backdrop-blur-xl animate-in zoom-in-95 duration-300" role="dialog" aria-modal="true" aria-labelledby="add-asset-title" onSubmit={onSubmit}>
-        <div className="flex items-center justify-between pb-4 border-b border-ops-border/20">
-          <h3 id="add-asset-title" className="text-[16px] font-bold  tracking-[0.15em] text-ops-cyan">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ops-bg/65 p-4 backdrop-blur-md animate-in fade-in duration-200" role="presentation">
+      <form className="flex max-h-[90vh] w-[560px] max-w-full flex-col gap-3.5 overflow-y-auto rounded-xl border border-ops-border/45 bg-ops-panel/95 p-5 shadow-2xl backdrop-blur-xl animate-in zoom-in-95 duration-200" role="dialog" aria-modal="true" aria-labelledby="add-asset-title" onSubmit={onSubmit}>
+        <div className="flex items-center justify-between border-b border-ops-border/25 pb-2.5">
+          <h3 id="add-asset-title" className="text-[15px] font-semibold text-ops-text">
             {mode === 'edit-asset' ? t('assets.updateInfrastructure') : t('assets.newInfrastructure')}
           </h3>
-          <button type="button" onClick={onClose} className="text-ops-muted hover:text-ops-text transition-colors">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6L6 18M6 6l12 12" /></svg>
+          <button type="button" onClick={onClose} aria-label={t('common.cancel')} className="rounded-md p-1 text-ops-muted transition-colors hover:bg-ops-deep/60 hover:text-ops-text">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6L6 18M6 6l12 12" /></svg>
           </button>
         </div>
-        <div className="grid grid-cols-2 gap-4">
-          <label className="flex flex-col gap-2 text-[11px] font-bold  tracking-widest text-ops-muted/70 col-span-2 sm:col-span-1">
+        <div className="grid grid-cols-2 gap-x-3 gap-y-2.5">
+          <label className="col-span-2 flex flex-col gap-1 text-[12px] font-medium text-ops-muted sm:col-span-1">
             {t('assets.connectionMode')}
             <select className="field-control" value={form.mode} onChange={(event) => onChange('mode', event.target.value as ConnectionMode)}>
               <option value="ssh">{t('assets.sshProtocol')}</option>
@@ -178,7 +179,7 @@ function AssetFormModal({ mode, form, assets, targetAsset, groups, sshKeys, seri
             </select>
           </label>
           {form.mode === 'ssh' ? (
-            <label className="flex flex-col gap-2 text-[11px] font-bold  tracking-widest text-ops-muted/70 col-span-2 sm:col-span-1">
+            <label className="col-span-2 flex flex-col gap-1 text-[12px] font-medium text-ops-muted sm:col-span-1">
               {t('assets.environment')}
               <select className="field-control" value={form.assetKind} onChange={(event) => onChange('assetKind', event.target.value as AssetKind)}>
                 <option value="linux">{t('assets.linuxServer')}</option>
@@ -190,13 +191,13 @@ function AssetFormModal({ mode, form, assets, targetAsset, groups, sshKeys, seri
               </select>
             </label>
           ) : (
-            <div className="col-span-2 sm:col-span-1" />
+            <div className="hidden sm:block" />
           )}
-          <label className="flex flex-col gap-2 text-[11px] font-bold  tracking-widest text-ops-muted/70 col-span-2 sm:col-span-1">
+          <label className="col-span-2 flex flex-col gap-1 text-[12px] font-medium text-ops-muted sm:col-span-1">
             {t('assets.displayName')}
             <input className="field-control" value={form.name} onChange={(event) => onChange('name', event.target.value)} placeholder={form.mode === 'serial' ? 'serial-dev-01' : 'prod-server-01'} required />
           </label>
-          <label className="flex flex-col gap-2 text-[11px] font-bold  tracking-widest text-ops-muted/70 col-span-2 sm:col-span-1">
+          <label className="col-span-2 flex flex-col gap-1 text-[12px] font-medium text-ops-muted sm:col-span-1">
             {t('assets.resourceGroup')}
             <select className="field-control" value={form.groupId} onChange={(event) => onChange('groupId', event.target.value)}>
               <option value="">{t('settings.defaultGroup')}</option>
@@ -207,19 +208,21 @@ function AssetFormModal({ mode, form, assets, targetAsset, groups, sshKeys, seri
           </label>
           {form.mode === 'ssh' ? (
             <>
-              <label className="flex flex-col gap-2 text-[11px] font-bold  tracking-widest text-ops-muted/70 col-span-2 sm:col-span-1">
-                {t('assets.endpointHost')}
-                <input className="field-control font-mono" value={form.host} onChange={(event) => onChange('host', event.target.value)} placeholder="10.0.0.1" required />
-              </label>
-              <label className="flex flex-col gap-2 text-[11px] font-bold  tracking-widest text-ops-muted/70 col-span-2 sm:col-span-1">
-                {t('assets.port')}
-                <input className="field-control font-mono" type="number" min="1" max="65535" value={form.port} onChange={(event) => onChange('port', event.target.value)} placeholder="22" required />
-              </label>
-              <label className="flex flex-col gap-2 text-[11px] font-bold  tracking-widest text-ops-muted/70 col-span-2 sm:col-span-1">
+              <div className="col-span-2 grid grid-cols-3 gap-3">
+                <label className="col-span-2 flex flex-col gap-1 text-[12px] font-medium text-ops-muted">
+                  {t('assets.endpointHost')}
+                  <input className="field-control font-mono" value={form.host} onChange={(event) => onChange('host', event.target.value)} placeholder="10.0.0.1" required />
+                </label>
+                <label className="col-span-1 flex flex-col gap-1 text-[12px] font-medium text-ops-muted">
+                  {t('assets.port')}
+                  <input className="field-control font-mono" type="number" min="1" max="65535" value={form.port} onChange={(event) => onChange('port', event.target.value)} placeholder="22" required />
+                </label>
+              </div>
+              <label className="col-span-2 flex flex-col gap-1 text-[12px] font-medium text-ops-muted sm:col-span-1">
                 {t('assets.systemUser')}
                 <input className="field-control font-mono" value={form.username} onChange={(event) => onChange('username', event.target.value)} placeholder="root" required />
               </label>
-              <label className="flex flex-col gap-2 text-[11px] font-bold  tracking-widest text-ops-muted/70 col-span-2 sm:col-span-1">
+              <label className="col-span-2 flex flex-col gap-1 text-[12px] font-medium text-ops-muted sm:col-span-1">
                 {t('assets.authStrategy')}
                 <select className="field-control" value={form.authType} onChange={(event) => onChange('authType', event.target.value)}>
                   <option value="password">{t('assets.password')}</option>
@@ -227,36 +230,8 @@ function AssetFormModal({ mode, form, assets, targetAsset, groups, sshKeys, seri
                   <option value="password_and_key">{t('assets.twoFactor')}</option>
                 </select>
               </label>
-              <label className="flex flex-col gap-2 text-[11px] font-bold  tracking-widest text-ops-muted/70 col-span-2 sm:col-span-1">
-                SSH Jump Asset
-                <select className="field-control" value={form.proxyAssetId} onChange={(event) => onChange('proxyAssetId', event.target.value)} disabled={proxySelectorDisabled}>
-                  <option value="">Direct connection</option>
-                  {proxyCandidates.map((asset) => (
-                    <option key={asset.id} value={asset.id}>{asset.name}</option>
-                  ))}
-                </select>
-                {proxySelectorDisabled ? (
-                <span className="text-[10px] normal-case tracking-normal text-ops-muted/70">
-                    {isUsedAsProxy
-                      ? 'This asset is used as a proxy by other assets and cannot use a jump proxy itself.'
-                      : 'SSH proxy is supported only for Linux and network device assets in this version.'}
-                  </span>
-                ) : null}
-              </label>
-              <label className="flex flex-col gap-2 text-[11px] font-bold tracking-widest text-ops-muted/70 col-span-2">
-                TCP Proxy
-                <select className="field-control" value={form.proxyType} onChange={(event) => onChange('proxyType', event.target.value as AddAssetForm['proxyType'])}>
-                  <option value="inherit">Inherit from asset group</option><option value="none">Direct connection</option><option value="http_connect">HTTP CONNECT</option><option value="socks5">SOCKS5</option>
-                </select>
-              </label>
-              {form.proxyType === 'http_connect' || form.proxyType === 'socks5' ? <>
-                <input className="field-control font-mono" placeholder="Proxy host" value={form.proxyHost} onChange={(event) => onChange('proxyHost', event.target.value)} required />
-                <input className="field-control font-mono" type="number" min="1" max="65535" placeholder="Proxy port" value={form.proxyPort} onChange={(event) => onChange('proxyPort', event.target.value)} required />
-                <input className="field-control font-mono" placeholder="Proxy username (optional)" value={form.proxyUsername} onChange={(event) => onChange('proxyUsername', event.target.value)} />
-                <input className="field-control font-mono" type="password" placeholder="Proxy password (optional)" value={form.proxyPassword} onChange={(event) => onChange('proxyPassword', event.target.value)} />
-              </> : null}
               {['key', 'password_and_key'].includes(form.authType) ? (
-                <label className="flex flex-col gap-2 text-[11px] font-bold  tracking-widest text-ops-muted/70 col-span-2 sm:col-span-1">
+                <label className="col-span-2 flex flex-col gap-1 text-[12px] font-medium text-ops-muted sm:col-span-1">
                   {t('assets.selectSshKey')}
                   <select className="field-control" value={form.sshKeyId} onChange={(event) => onChange('sshKeyId', event.target.value)} required>
                     <option value="">{t('assets.selectIdentity')}</option>
@@ -266,15 +241,55 @@ function AssetFormModal({ mode, form, assets, targetAsset, groups, sshKeys, seri
                   </select>
                 </label>
               ) : null}
-              <label className="flex flex-col gap-2 text-[11px] font-bold  tracking-widest text-ops-muted/70 col-span-2">
+              <label className={`flex flex-col gap-1 text-[12px] font-medium text-ops-muted ${['key', 'password_and_key'].includes(form.authType) ? 'col-span-2 sm:col-span-1' : 'col-span-2'}`}>
                 {t('assets.credentialPassphrase')}
                 <input className="field-control font-mono" type="password" value={form.credentialSecret} onChange={(event) => onChange('credentialSecret', event.target.value)} placeholder="••••••••••••" required={mode !== 'edit-asset'} />
               </label>
+              <details open={hasAdvancedNetwork} className="col-span-2 rounded-lg border border-ops-border/30 bg-ops-deep/40 px-3 py-2">
+                <summary className="cursor-pointer select-none text-[12px] font-medium text-ops-muted hover:text-ops-text">
+                  高级网络选项（跳板机 / TCP 代理）
+                </summary>
+                <div className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-2.5">
+                  <label className="col-span-2 flex flex-col gap-1 text-[12px] font-medium text-ops-muted sm:col-span-1">
+                    SSH 跳板机
+                    <select className="field-control" value={form.proxyAssetId} onChange={(event) => onChange('proxyAssetId', event.target.value)} disabled={proxySelectorDisabled}>
+                      <option value="">直连</option>
+                      {proxyCandidates.map((asset) => (
+                        <option key={asset.id} value={asset.id}>{asset.name}</option>
+                      ))}
+                    </select>
+                    {proxySelectorDisabled ? (
+                      <span className="text-[13px] font-normal text-ops-muted/75">
+                        {isUsedAsProxy
+                          ? '该资产已被其他资产用作跳板机，不能再配置跳板机。'
+                          : '当前设备类型暂不支持配置 SSH 跳板机。'}
+                      </span>
+                    ) : null}
+                  </label>
+                  <label className="col-span-2 flex flex-col gap-1 text-[12px] font-medium text-ops-muted sm:col-span-1">
+                    TCP 代理
+                    <select className="field-control" value={form.proxyType} onChange={(event) => onChange('proxyType', event.target.value as AddAssetForm['proxyType'])}>
+                      <option value="inherit">继承资产分组</option>
+                      <option value="none">直连</option>
+                      <option value="http_connect">HTTP CONNECT</option>
+                      <option value="socks5">SOCKS5</option>
+                    </select>
+                  </label>
+                  {form.proxyType === 'http_connect' || form.proxyType === 'socks5' ? (
+                    <>
+                      <input className="field-control font-mono" placeholder="代理主机" value={form.proxyHost} onChange={(event) => onChange('proxyHost', event.target.value)} required />
+                      <input className="field-control font-mono" type="number" min="1" max="65535" placeholder="代理端口" value={form.proxyPort} onChange={(event) => onChange('proxyPort', event.target.value)} required />
+                      <input className="field-control font-mono" placeholder="代理用户名（可选）" value={form.proxyUsername} onChange={(event) => onChange('proxyUsername', event.target.value)} />
+                      <input className="field-control font-mono" type="password" placeholder="代理密码（可选）" value={form.proxyPassword} onChange={(event) => onChange('proxyPassword', event.target.value)} />
+                    </>
+                  ) : null}
+                </div>
+              </details>
             </>
           ) : null}
           {form.mode === 'serial' ? (
             <>
-              <label className="flex flex-col gap-1 text-sm text-ops-muted col-span-2 sm:col-span-1">
+              <label className="col-span-2 flex flex-col gap-1 text-[12px] font-medium text-ops-muted sm:col-span-1">
                 {t('assets.serialPort')}
                 <input className="field-control" list="serial-ports-list" value={form.serialPort} onChange={(event) => onChange('serialPort', event.target.value)} placeholder="COM3 / /dev/ttyUSB0" required />
                 <datalist id="serial-ports-list">
@@ -285,11 +300,11 @@ function AssetFormModal({ mode, form, assets, targetAsset, groups, sshKeys, seri
                   ))}
                 </datalist>
               </label>
-              <label className="flex flex-col gap-1 text-sm text-ops-muted col-span-2 sm:col-span-1">
+              <label className="col-span-2 flex flex-col gap-1 text-[12px] font-medium text-ops-muted sm:col-span-1">
                 {t('assets.baudRate')}
                 <input className="field-control" type="number" value={form.baudRate} onChange={(event) => onChange('baudRate', event.target.value)} placeholder="9600" required />
               </label>
-              <label className="flex flex-col gap-1 text-sm text-ops-muted col-span-2 sm:col-span-1">
+              <label className="col-span-2 flex flex-col gap-1 text-[12px] font-medium text-ops-muted sm:col-span-1">
                 {t('assets.dataBits')}
                 <select className="field-control" value={form.dataBits} onChange={(event) => onChange('dataBits', event.target.value)}>
                   <option value="5">5</option>
@@ -298,7 +313,7 @@ function AssetFormModal({ mode, form, assets, targetAsset, groups, sshKeys, seri
                   <option value="8">8</option>
                 </select>
               </label>
-              <label className="flex flex-col gap-1 text-sm text-ops-muted col-span-2 sm:col-span-1">
+              <label className="col-span-2 flex flex-col gap-1 text-[12px] font-medium text-ops-muted sm:col-span-1">
                 {t('assets.parity')}
                 <select className="field-control" value={form.parity} onChange={(event) => onChange('parity', event.target.value)}>
                   <option value="none">{t('assets.parityNone')}</option>
@@ -306,7 +321,7 @@ function AssetFormModal({ mode, form, assets, targetAsset, groups, sshKeys, seri
                   <option value="even">{t('assets.parityEven')}</option>
                 </select>
               </label>
-              <label className="flex flex-col gap-1 text-sm text-ops-muted col-span-2 sm:col-span-1">
+              <label className="col-span-2 flex flex-col gap-1 text-[12px] font-medium text-ops-muted sm:col-span-1">
                 {t('assets.stopBits')}
                 <select className="field-control" value={form.stopBits} onChange={(event) => onChange('stopBits', event.target.value)}>
                   <option value="1">1</option>
@@ -317,12 +332,12 @@ function AssetFormModal({ mode, form, assets, targetAsset, groups, sshKeys, seri
             </>
           ) : null}
         </div>
-        {error ? <div className="settings-error text-center py-2 px-4 bg-ops-danger/10 border border-ops-danger/20 rounded-lg">{error}</div> : null}
-        {connectionTestResult ? <div className="rounded-lg border border-ops-border/25 bg-ops-deep/40 px-4 py-2 text-center text-[11px] text-ops-muted">{connectionTestResult}</div> : null}
-        <div className="flex items-center justify-end gap-3 pt-4 border-t border-ops-border/20">
+        {error ? <div className="settings-error rounded-lg border border-ops-danger/20 bg-ops-danger/10 px-3 py-2 text-center">{error}</div> : null}
+        {connectionTestResult ? <div className="rounded-lg border border-ops-border/25 bg-ops-deep/40 px-3 py-2 text-center text-[12px] text-ops-muted">{connectionTestResult}</div> : null}
+        <div className="flex items-center justify-end gap-2.5 border-t border-ops-border/25 pt-3">
           <button type="button" className="button mr-auto" disabled={testingConnection} onClick={onTestConnection}>{testingConnection ? t('assets.testingConnection') : t('assets.testConnection')}</button>
-          <button type="button" className="button px-6" onClick={onClose}>{t('common.cancel')}</button>
-          <button type="submit" className="button button-primary px-8 shadow-glow">{t('assets.authorizeAndSave')}</button>
+          <button type="button" className="button px-5" onClick={onClose}>{t('common.cancel')}</button>
+          <button type="submit" className="button button-primary px-6 shadow-glow">{t('assets.authorizeAndSave')}</button>
         </div>
       </form>
     </div>
@@ -333,24 +348,24 @@ function DeleteAssetModal({ asset, error, onClose, onDelete }: DeleteAssetModalP
   const { t } = useAppearance()
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ops-bg/60 backdrop-blur-md animate-in fade-in duration-300" role="presentation">
-      <div className="w-[420px] max-w-[90vw] bg-ops-panel/90 border border-ops-border/40 rounded-2xl p-8 shadow-2xl flex flex-col gap-6 backdrop-blur-xl animate-in zoom-in-95 duration-300" role="dialog" aria-modal="true">
-        <div className="flex items-center gap-4 text-ops-danger">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-ops-danger/10">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ops-bg/65 p-4 backdrop-blur-md animate-in fade-in duration-200" role="presentation">
+      <div className="flex w-[420px] max-w-full flex-col gap-4 rounded-xl border border-ops-border/45 bg-ops-panel/95 p-5 shadow-2xl backdrop-blur-xl animate-in zoom-in-95 duration-200" role="dialog" aria-modal="true">
+        <div className="flex items-center gap-3 text-ops-danger">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-ops-danger/10">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg>
           </div>
-          <h3 className="text-lg font-bold  tracking-wider">{t('assets.confirmDeletion')}</h3>
+          <h3 className="text-[15px] font-semibold">{t('assets.confirmDeletion')}</h3>
         </div>
-        <p className="text-[13px] leading-relaxed text-ops-text/80">
+        <p className="text-[13px] leading-relaxed text-ops-text/85">
           {t('assets.confirmDeleteAsset', { name: asset.name })}
         </p>
-        <div className="flex items-center justify-end gap-3 pt-2">
-          <button type="button" className="button px-6" onClick={onClose}>{t('common.cancel')}</button>
-          <button type="button" className="button button-danger px-8" onClick={() => void onDelete()}>
+        <div className="flex items-center justify-end gap-2.5 pt-1">
+          <button type="button" className="button px-5" onClick={onClose}>{t('common.cancel')}</button>
+          <button type="button" className="button button-danger px-6" onClick={() => void onDelete()}>
             {t('assets.decommission')}
           </button>
         </div>
-        {error ? <p className="settings-error mt-2">{error}</p> : null}
+        {error ? <p className="settings-error mt-1">{error}</p> : null}
       </div>
     </div>
   )
