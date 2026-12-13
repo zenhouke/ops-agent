@@ -38,7 +38,7 @@ class ScheduledRunService:
                 "prompt": job.prompt, "scheduledJobId": job.id,
             })
             if not self._repository.associate(job_id, owner, operation_id=operation["id"]):
-                get_operations_service().cancel(operation["id"])
+                get_operations_service().cancel_latest_attempt(operation["id"])
                 raise ScheduledRunInterrupted("Lost ownership while starting organization inspection")
             return "resuming"
 
@@ -92,10 +92,10 @@ class ScheduledRunService:
             raise ScheduledRunInterrupted("Scheduled job was removed")
         if job.operation_id:
             from app.services.operations_service import get_operations_service
-            operation = next((row for row in get_operations_service().list()
-                              if row["id"] == job.operation_id), None)
-            if operation is None:
-                raise ScheduledRunInterrupted("Organization inspection is unavailable")
+            try:
+                operation = get_operations_service().latest_attempt(job.operation_id)
+            except KeyError as exc:
+                raise ScheduledRunInterrupted("Organization inspection is unavailable") from exc
             if operation["status"] in {"queued", "running", "cancelling"}:
                 return "resuming"
             statuses = {item["status"] for item in operation["items"]}
@@ -155,7 +155,7 @@ class ScheduledRunService:
             return
         if job.operation_id:
             from app.services.operations_service import get_operations_service
-            get_operations_service().cancel(job.operation_id)
+            get_operations_service().cancel_latest_attempt(job.operation_id)
             return
         runtime_ids = {job.runtime_id} if job.runtime_id else set()
         for runtime_id in runtime_ids:

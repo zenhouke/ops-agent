@@ -96,6 +96,21 @@ export async function createConversation(
   }
 }
 
+export async function updateConversationAssets(
+  conversationId: string,
+  allowedAssetIds: number[],
+  primaryAssetId?: number | null,
+): Promise<ConversationSummary> {
+  const response = await requestJson<ConversationSummaryDto>(`/api/conversations/${conversationId}/assets`, {
+    method: 'PATCH',
+    body: JSON.stringify({
+      allowed_asset_ids: allowedAssetIds,
+      primary_asset_id: primaryAssetId ?? null,
+    }),
+  })
+  return mapConversationSummary(response)
+}
+
 export async function rewriteConversation(
   conversationId: string,
   beforeEventId: string,

@@ -23,7 +23,7 @@ def main() -> None:
     parser.add_argument("--confirm", action="store_true", help="required before replacing current data")
     args = parser.parse_args()
     backup_dir = args.backup_dir.resolve()
-    verify_backup(backup_dir)
+    manifest = verify_backup(backup_dir)
     if not args.confirm:
         raise SystemExit("Backup verified. Re-run with --confirm while Ops Agent is stopped to restore it.")
     lock = ProcessLock(APP_DIR / "instance.lock")
@@ -45,16 +45,23 @@ def main() -> None:
             stale = Path(f"{DB_PATH}{suffix}")
             if stale.is_file():
                 stale.unlink()
-        backup_key = backup_dir / "secret.key"
-        if backup_key.is_file():
+        for name in ('secret.key', 'secret.protected', 'secret-account', 'secret-service'):
+            backup_key = backup_dir / name
+            if name not in manifest['files']:
+                continue
             with tempfile.NamedTemporaryFile(dir=APP_DIR, prefix="secret-", delete=False) as handle:
                 temporary_key = Path(handle.name)
                 handle.write(backup_key.read_bytes())
                 handle.flush()
                 os.fsync(handle.fileno())
             ensure_private_file(temporary_key)
-            temporary_key.replace(APP_DIR / "secret.key")
-            ensure_private_file(APP_DIR / "secret.key")
+            temporary_key.replace(APP_DIR / name)
+            ensure_private_file(APP_DIR / name)
+        if 'secret.key' in manifest['files']:
+            (APP_DIR / 'secret.protected').unlink(missing_ok=True)
+            (APP_DIR / 'secret-service').unlink(missing_ok=True)
+        elif 'secret.protected' in manifest['files'] or 'secret-service' in manifest['files']:
+            (APP_DIR / 'secret.key').unlink(missing_ok=True)
     finally:
         lock.release()
     print(f"Restored verified backup from {backup_dir}")

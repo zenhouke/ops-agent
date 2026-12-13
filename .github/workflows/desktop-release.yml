@@ -240,7 +240,31 @@ jobs:
           fi
 
       - name: Validate desktop
-        run: cargo check --manifest-path web/src-tauri/Cargo.toml
+        run: |
+          cargo check --manifest-path web/src-tauri/Cargo.toml
+          cargo test --manifest-path web/src-tauri/Cargo.toml
+
+      - name: Native desktop data and credential regressions
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os
+          import runpy
+          import tempfile
+          with tempfile.TemporaryDirectory(prefix="ops-native-desktop-") as directory:
+              os.environ["OPS_AGENT_DATA_DIR"] = directory
+              os.environ["OPS_AGENT_CONVERSATIONS_DIR"] = directory + "/conversations"
+              suite = runpy.run_path("scripts/eval_runtime_events.py")
+              for name in (
+                  "scenario_desktop_storage_paths_and_migration",
+                  "scenario_desktop_platform_key_migration",
+                  "scenario_desktop_cooperative_shutdown_and_orphan_detection",
+                  "scenario_desktop_frontend_bridge_and_update_controls",
+                  "scenario_desktop_terminal_shutdown_is_bounded",
+              ):
+                  suite[name]()
+                  print(name + " passed")
+          PY
 
       - name: Build desktop bundle (Linux)
         if: matrix.platform == 'linux'
@@ -328,6 +352,11 @@ jobs:
             timestampUrl = $env:WINDOWS_TIMESTAMP_URL
           }) -Force
           $config | ConvertTo-Json -Depth 20 | Set-Content $configPath
+          $signTool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin' -Recurse -Filter signtool.exe | Where-Object { $_.Directory.Name -eq 'x64' } | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signTool) { throw 'Windows SDK signing tool not found' }
+          & $signTool.FullName sign /sha1 $certificate.Thumbprint /fd SHA256 /tr $env:WINDOWS_TIMESTAMP_URL /td SHA256 web/bin/ops-agent-backend.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Backend Authenticode signing failed' }
+          if ((Get-AuthenticodeSignature web/bin/ops-agent-backend.exe).Status -ne 'Valid') { throw 'Backend signature verification failed' }
 
       - name: Build desktop bundle (Windows)
         if: matrix.platform == 'windows'
@@ -359,12 +388,7 @@ jobs:
           package_name="$(dpkg-deb -f "$package" Package)"
           executable="$(dpkg -L "$package_name" | awk '/\/usr\/bin\//{print; exit}')"
           test -x "$executable"
-          xvfb-run -a "$executable" &
-          app_pid=$!
-          sleep 10
-          kill -0 "$app_pid"
-          kill "$app_pid"
-          wait "$app_pid" || true
+          xvfb-run -a python scripts/smoke_backend_binary.py "$executable" --desktop-shell
 
       - name: Smoke installed macOS application
         if: matrix.platform == 'macos'
@@ -378,10 +402,9 @@ jobs:
           source_app="$(find "$mount_point" -maxdepth 1 -name '*.app' -print -quit)"
           ditto "$source_app" "$install_path"
           hdiutil detach "$mount_point"
-          open "$install_path"
-          sleep 10
-          pgrep -f "$install_path/Contents/MacOS" >/dev/null
-          pkill -f "$install_path/Contents/MacOS" || true
+          executable="$(find "$install_path/Contents/MacOS" -type f -perm +111 -print -quit)"
+          test -n "$executable"
+          python scripts/smoke_backend_binary.py "$executable" --desktop-shell
 
       - name: Smoke installed Windows package
         if: matrix.platform == 'windows'
@@ -398,10 +421,8 @@ jobs:
             if ($executable) { break }
           }
           if (-not $executable) { throw 'Installed desktop executable not found' }
-          $process = Start-Process $executable.FullName -PassThru
-          Start-Sleep -Seconds 10
-          if ($process.HasExited) { throw "Installed application exited with $($process.ExitCode)" }
-          Stop-Process -Id $process.Id -Force
+          python scripts/smoke_backend_binary.py $executable.FullName --desktop-shell
+          if ($LASTEXITCODE -ne 0) { throw 'Installed desktop lifecycle regression failed' }
 
       - name: Prepare updater artifact
         run: python scripts/prepare_release_output.py --platform ${{ matrix.platform }} --bundle-root web/src-tauri/target/release/bundle --output release-output

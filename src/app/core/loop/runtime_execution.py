@@ -399,8 +399,13 @@ class RuntimeExecutionMixin:
         if authorization_id:
             runtime.state.context.default_authorization_id = authorization_id
             authorization = runtime.terminal_authorizations.get(authorization_id)
-            if authorization and authorization.status == "active" and authorization.asset_id not in runtime.state.context.allowed_asset_ids:
-                runtime.state.context.conversation_scope_mode = "multi"
+            if (
+                authorization
+                and authorization.status == "active"
+                and not runtime.state.context.allowed_asset_ids
+            ):
+                runtime.state.context.conversation_scope_mode = "single"
+                runtime.state.context.conversation_primary_asset_id = authorization.asset_id
                 runtime.state.context.allowed_asset_ids.append(authorization.asset_id)
         runtime.state.messages.append(
             LLMMessage(role="user", content=self._terminal_request_resume_prompt(runtime, resume_message))

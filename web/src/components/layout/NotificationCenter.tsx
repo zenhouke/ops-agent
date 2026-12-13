@@ -101,7 +101,7 @@ export function NotificationCenter({
           <path d="M13.73 21a2 2 0 0 1-3.46 0" />
         </svg>
         {unreadCount > 0 ? (
-          <span className="absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-ops-danger px-1 text-[9px] font-black text-ops-text shadow-glow animate-pulse">
+          <span className="absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-ops-danger px-1 text-[12px] font-black text-ops-text shadow-glow animate-pulse">
             {unreadCount}
           </span>
         ) : null}
@@ -119,7 +119,7 @@ export function NotificationCenter({
                     if (!a.isRead) markOneRead(a.id)
                   })
                 }}
-                className="button-mini h-7 shrink-0 px-2 text-[9px] text-ops-muted hover:text-ops-text"
+                className="button-mini h-7 shrink-0 px-2 text-[12px] text-ops-muted hover:text-ops-text"
               >
                 {t('alerts.resolveAll')}
               </button>
@@ -143,7 +143,7 @@ export function NotificationCenter({
                   <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
                   <polyline points="22 4 12 14.01 9 11.01" />
                 </svg>
-                <p className="text-[10px] font-bold tracking-wider">{t('alerts.empty')}</p>
+                <p className="text-[12px] font-bold tracking-wider">{t('alerts.empty')}</p>
               </div>
             ) : (
               alerts.map((alert) => {
@@ -162,21 +162,21 @@ export function NotificationCenter({
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-1.5 min-w-0">
                         <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${styles.dot} ${isUnread ? 'animate-pulse' : ''}`} />
-                        <span className={`text-[11px] font-black truncate leading-tight ${isUnread ? 'text-ops-text' : 'text-ops-muted'}`}>
+                        <span className={`text-[13px] font-black truncate leading-tight ${isUnread ? 'text-ops-text' : 'text-ops-muted'}`}>
                           {alert.title}
                         </span>
                       </div>
-                      <span className="text-[9px] font-bold text-ops-muted shrink-0">
+                      <span className="text-[12px] font-bold text-ops-muted shrink-0">
                         {formatTime(alert.createdAt)}
                       </span>
                     </div>
 
-                    <p className="text-[10px] text-ops-muted font-medium mt-1 leading-normal break-all line-clamp-2">
+                    <p className="text-[12px] text-ops-muted font-medium mt-1 leading-normal break-all line-clamp-2">
                       {alert.message}
                     </p>
 
                     <div className="flex items-center justify-between mt-2 pt-2 border-t border-ops-border/10">
-                      <span className="min-w-0 truncate text-[9px] font-bold text-ops-cyan/85">
+                      <span className="min-w-0 truncate text-[12px] font-bold text-ops-cyan/85">
                         {getAssetName(alert.assetId)}
                       </span>
                       <div className="flex shrink-0 items-center gap-2">
@@ -188,13 +188,13 @@ export function NotificationCenter({
                               markOneRead(alert.id)
                             }}
                             disabled={pendingIds.includes(alert.id)}
-                            className="text-[9px] font-black text-ops-muted hover:text-ops-text transition-colors disabled:opacity-50"
+                            className="text-[12px] font-black text-ops-muted hover:text-ops-text transition-colors disabled:opacity-50"
                           >
                             {t('alerts.markRead')}
                           </button>
                         ) : null}
                         {alert.conversationId ? (
-                          <span className="inline-flex items-center gap-0.5 text-[9px] font-black text-ops-cyan hover:underline">
+                          <span className="inline-flex items-center gap-0.5 text-[12px] font-black text-ops-cyan hover:underline">
                             {alert.severity === 'critical' ? t('alerts.handleApproval') : t('alerts.openConversation')}
                             <svg viewBox="0 0 24 24" className="h-2.5 w-2.5" fill="none" stroke="currentColor" strokeWidth="2.5">
                               <path d="M5 12h14M12 5l7 7-7 7" />

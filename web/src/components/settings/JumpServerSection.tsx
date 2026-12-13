@@ -206,7 +206,7 @@ export function JumpServerSection() {
       <div className="flex items-start justify-between gap-4 border-b border-ops-border/20 pb-3">
         <div>
           <h4 className="text-[14px] font-bold text-ops-text">{t('settings.jumpServerTitle')}</h4>
-          <p className="mt-1 max-w-xl text-[10px] leading-5 text-ops-muted">{t('settings.jumpServerDescription')}</p>
+          <p className="mt-1 max-w-xl text-[12px] leading-5 text-ops-muted">{t('settings.jumpServerDescription')}</p>
         </div>
         <button type="button" className="button button-primary shrink-0" onClick={startCreate}>{t('settings.jumpServerAdd')}</button>
       </div>
@@ -216,15 +216,15 @@ export function JumpServerSection() {
 
       {showForm ? (
         <form className="grid grid-cols-2 gap-4 rounded-md border border-ops-border/30 bg-ops-deep/40 p-5" onSubmit={save}>
-          <label className="col-span-2 flex flex-col gap-2 text-[10px] font-semibold text-ops-muted">{t('settings.jumpServerAuthMode')}<select className="field-control" value={form.authMode} onChange={(event) => setForm({ ...form, authMode: event.target.value as FormState['authMode'], baseUrl: '' })}><option value="access_key">{t('settings.jumpServerAccessKeyMode')}</option><option value="ssh_gateway">{t('settings.jumpServerSshMode')}</option></select></label>
-          {form.authMode === 'ssh_gateway' ? <p className="col-span-2 text-[11px] leading-5 text-ops-muted">配置 SSH 网关地址、用户名和私钥后保存，点击「同步」完整读取菜单的所有分页，并按组织归组。同步仅使用 SSH；网络拓扑页可按组织采集。</p> : null}
-          <label className="flex flex-col gap-2 text-[10px] font-semibold text-ops-muted">{t('settings.jumpServerName')}<input className="field-control" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required /></label>
-          <label className="flex flex-col gap-2 text-[10px] font-semibold text-ops-muted">{form.authMode === 'ssh_gateway' ? t('settings.jumpServerSshAddress') : t('settings.jumpServerBaseUrl')}<input className="field-control" type="url" value={form.baseUrl} onChange={(event) => setForm({ ...form, baseUrl: event.target.value })} placeholder={form.authMode === 'ssh_gateway' ? 'ssh://jumpserver.example.com:2222' : 'https://jumpserver.example.com'} required /></label>
-          {form.authMode === 'access_key' ? <label className="flex flex-col gap-2 text-[10px] font-semibold text-ops-muted">{t('settings.jumpServerOrg')}<input className="field-control" value={form.orgId} onChange={(event) => setForm({ ...form, orgId: event.target.value })} placeholder={t('settings.jumpServerOrgPlaceholder')} /></label> : null}
-          <label className="flex flex-col gap-2 text-[10px] font-semibold text-ops-muted">{form.authMode === 'ssh_gateway' ? t('settings.jumpServerSshUsername') : 'Access Key ID'}<input className="field-control font-mono" value={form.accessKeyId} onChange={(event) => setForm({ ...form, accessKeyId: event.target.value })} required /></label>
-          <label className="col-span-2 flex flex-col gap-2 text-[10px] font-semibold text-ops-muted">{form.authMode === 'ssh_gateway' ? t('settings.jumpServerSshPrivateKey') : 'Access Key Secret'}{form.authMode === 'ssh_gateway' ? <textarea className="field-control min-h-28 font-mono" value={form.accessKeySecret} onChange={(event) => setForm({ ...form, accessKeySecret: event.target.value })} placeholder={editing && editing.authMode === form.authMode ? t('settings.keepUnchanged') : '-----BEGIN ... PRIVATE KEY-----'} required={!editing || editing.authMode !== form.authMode} /> : <input className="field-control font-mono" type="password" value={form.accessKeySecret} onChange={(event) => setForm({ ...form, accessKeySecret: event.target.value })} placeholder={editing && editing.authMode === form.authMode ? t('settings.keepUnchanged') : '••••••••'} required={!editing || editing.authMode !== form.authMode} />}</label>
-          {form.authMode === 'access_key' ? <label className="flex items-center gap-2 text-[10px] text-ops-muted"><input type="checkbox" checked={form.verifyTls} onChange={(event) => setForm({ ...form, verifyTls: event.target.checked })} />{t('settings.jumpServerVerifyTls')}</label> : null}
-          <label className="flex items-center gap-2 text-[10px] text-ops-muted"><input type="checkbox" checked={form.enabled} onChange={(event) => setForm({ ...form, enabled: event.target.checked })} />{t('settings.jumpServerEnabled')}</label>
+          <label className="col-span-2 flex flex-col gap-2 text-[12px] font-semibold text-ops-muted">{t('settings.jumpServerAuthMode')}<select className="field-control" value={form.authMode} onChange={(event) => setForm({ ...form, authMode: event.target.value as FormState['authMode'], baseUrl: '' })}><option value="access_key">{t('settings.jumpServerAccessKeyMode')}</option><option value="ssh_gateway">{t('settings.jumpServerSshMode')}</option></select></label>
+          {form.authMode === 'ssh_gateway' ? <p className="col-span-2 text-[13px] leading-5 text-ops-muted">配置 SSH 网关地址、用户名和私钥后保存，点击「同步」完整读取菜单的所有分页，并按组织归组。同步仅使用 SSH；网络拓扑页可按组织采集。</p> : null}
+          <label className="flex flex-col gap-2 text-[12px] font-semibold text-ops-muted">{t('settings.jumpServerName')}<input className="field-control" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required /></label>
+          <label className="flex flex-col gap-2 text-[12px] font-semibold text-ops-muted">{form.authMode === 'ssh_gateway' ? t('settings.jumpServerSshAddress') : t('settings.jumpServerBaseUrl')}<input className="field-control" type="url" value={form.baseUrl} onChange={(event) => setForm({ ...form, baseUrl: event.target.value })} placeholder={form.authMode === 'ssh_gateway' ? 'ssh://jumpserver.example.com:2222' : 'https://jumpserver.example.com'} required /></label>
+          {form.authMode === 'access_key' ? <label className="flex flex-col gap-2 text-[12px] font-semibold text-ops-muted">{t('settings.jumpServerOrg')}<input className="field-control" value={form.orgId} onChange={(event) => setForm({ ...form, orgId: event.target.value })} placeholder={t('settings.jumpServerOrgPlaceholder')} /></label> : null}
+          <label className="flex flex-col gap-2 text-[12px] font-semibold text-ops-muted">{form.authMode === 'ssh_gateway' ? t('settings.jumpServerSshUsername') : 'Access Key ID'}<input className="field-control font-mono" value={form.accessKeyId} onChange={(event) => setForm({ ...form, accessKeyId: event.target.value })} required /></label>
+          <label className="col-span-2 flex flex-col gap-2 text-[12px] font-semibold text-ops-muted">{form.authMode === 'ssh_gateway' ? t('settings.jumpServerSshPrivateKey') : 'Access Key Secret'}{form.authMode === 'ssh_gateway' ? <textarea className="field-control min-h-28 font-mono" value={form.accessKeySecret} onChange={(event) => setForm({ ...form, accessKeySecret: event.target.value })} placeholder={editing && editing.authMode === form.authMode ? t('settings.keepUnchanged') : '-----BEGIN ... PRIVATE KEY-----'} required={!editing || editing.authMode !== form.authMode} /> : <input className="field-control font-mono" type="password" value={form.accessKeySecret} onChange={(event) => setForm({ ...form, accessKeySecret: event.target.value })} placeholder={editing && editing.authMode === form.authMode ? t('settings.keepUnchanged') : '••••••••'} required={!editing || editing.authMode !== form.authMode} />}</label>
+          {form.authMode === 'access_key' ? <label className="flex items-center gap-2 text-[12px] text-ops-muted"><input type="checkbox" checked={form.verifyTls} onChange={(event) => setForm({ ...form, verifyTls: event.target.checked })} />{t('settings.jumpServerVerifyTls')}</label> : null}
+          <label className="flex items-center gap-2 text-[12px] text-ops-muted"><input type="checkbox" checked={form.enabled} onChange={(event) => setForm({ ...form, enabled: event.target.checked })} />{t('settings.jumpServerEnabled')}</label>
           <div className="col-span-2 flex justify-end gap-2 border-t border-ops-border/20 pt-4">
             <button type="button" className="button" onClick={() => setShowForm(false)}>{t('common.cancel')}</button>
             <button type="submit" className="button button-primary" disabled={busy === 'save'}>{busy === 'save' ? t('settings.saving') : t('common.save')}</button>
@@ -240,11 +240,11 @@ export function JumpServerSection() {
               <div>
                 <div className="flex items-center gap-2">
                   <strong className="text-[12px] text-ops-text">{instance.name}</strong>
-                  <span className={`rounded px-1.5 py-0.5 text-[8px] ${instance.connectionStatus === 'ok' ? 'bg-ops-success/10 text-ops-success' : instance.connectionStatus === 'failed' ? 'bg-ops-danger/10 text-ops-danger' : 'bg-ops-border/20 text-ops-muted'}`}>{instance.connectionStatus}</span>
+                  <span className={`rounded px-1.5 py-0.5 text-[11px] ${instance.connectionStatus === 'ok' ? 'bg-ops-success/10 text-ops-success' : instance.connectionStatus === 'failed' ? 'bg-ops-danger/10 text-ops-danger' : 'bg-ops-border/20 text-ops-muted'}`}>{instance.connectionStatus}</span>
                 </div>
-                <div className="mt-1 font-mono text-[9px] text-ops-muted">{instance.baseUrl} · {instance.authMode === 'ssh_gateway' ? 'SSH Gateway' : 'Access Key'} · {instance.assetCount} assets</div>
-                {instance.authMode === 'ssh_gateway' ? <div className="mt-1 text-[10px] text-ops-muted">同步范围：SSH 菜单可见的全部组织与全部分页 · 最近同步：{instance.lastSyncAt ? new Date(instance.lastSyncAt).toLocaleString() : '尚未同步'}</div> : null}
-                {instance.lastError ? <div className="mt-1 text-[9px] text-ops-danger">{instance.lastError}</div> : null}
+                <div className="mt-1 font-mono text-[12px] text-ops-muted">{instance.baseUrl} · {instance.authMode === 'ssh_gateway' ? 'SSH Gateway' : 'Access Key'} · {instance.assetCount} assets</div>
+                {instance.authMode === 'ssh_gateway' ? <div className="mt-1 text-[12px] text-ops-muted">同步范围：SSH 菜单可见的全部组织与全部分页 · 最近同步：{instance.lastSyncAt ? new Date(instance.lastSyncAt).toLocaleString() : '尚未同步'}</div> : null}
+                {instance.lastError ? <div className="mt-1 text-[12px] text-ops-danger">{instance.lastError}</div> : null}
               </div>
               <div className="flex flex-wrap gap-2">
                 <button type="button" className="button" onClick={() => startEdit(instance)}>{t('settings.update')}</button>
@@ -258,21 +258,21 @@ export function JumpServerSection() {
             {background.error ? <p className="text-xs text-ops-danger">{background.error}</p> : null}
             {assets[instance.id] ? (
               <div className="mt-4 max-h-72 overflow-auto border-t border-ops-border/20 pt-3">
-                <label className="mb-3 flex items-center gap-2 text-[11px] text-ops-muted">组织
+                <label className="mb-3 flex items-center gap-2 text-[13px] text-ops-muted">组织
                   <select className="field-control" value={organizationFilters[instance.id] ?? ''} onChange={(event) => setOrganizationFilters((current) => ({ ...current, [instance.id]: event.target.value }))}>
                     <option value="">请选择组织</option>
                     {(organizations[instance.id] ?? []).map((group) => <option key={group.id} value={JSON.stringify(group.id)}>{group.name} · {group.assetCount} 台资产 / {group.networkAssetIds.length} 台网络设备</option>)}
                   </select>
                 </label>
-                {assets[instance.id].length === 0 ? <div className="py-6 text-center text-[10px] text-ops-muted">{t('settings.jumpServerNoAssets')}</div> : null}
+                {assets[instance.id].length === 0 ? <div className="py-6 text-center text-[12px] text-ops-muted">{t('settings.jumpServerNoAssets')}</div> : null}
                 {assets[instance.id].filter((binding) => JSON.stringify(binding.orgId || binding.orgName) === organizationFilters[instance.id]).map((binding) => (
                   <div key={binding.id} className="grid grid-cols-[minmax(0,1fr)_190px] items-center gap-3 border-b border-ops-border/15 py-2.5 last:border-0">
                     <div className="min-w-0">
-                      <div className="truncate text-[11px] font-semibold text-ops-text">{binding.name}</div>
-                      <div className="truncate font-mono text-[9px] text-ops-muted">{binding.address} · {binding.platform || binding.type || 'unknown'}{binding.active ? '' : ` · ${t('settings.jumpServerInactive')}`}</div>
-                      <div className="text-[9px] text-ops-muted">{binding.orgName || '未识别组织'}</div>
+                      <div className="truncate text-[13px] font-semibold text-ops-text">{binding.name}</div>
+                      <div className="truncate font-mono text-[12px] text-ops-muted">{binding.address} · {binding.platform || binding.type || 'unknown'}{binding.active ? '' : ` · ${t('settings.jumpServerInactive')}`}</div>
+                      <div className="text-[12px] text-ops-muted">{binding.orgName || '未识别组织'}</div>
                     </div>
-                    {instance.authMode === 'ssh_gateway' ? <input className="field-control h-8 text-[10px]" value={accountDrafts[binding.id] ?? binding.accountRef} disabled={!binding.active || busy === `account-${binding.id}`} placeholder={t('settings.jumpServerTargetAccount')} onChange={(event) => setAccountDrafts((current) => ({ ...current, [binding.id]: event.target.value }))} onBlur={(event) => { const value = event.target.value.trim(); if (value && value !== binding.accountRef) void changeAccount(instance.id, binding, value) }} /> : <select className="field-control h-8 text-[10px]" value={binding.accountRef} disabled={!binding.active || busy === `account-${binding.id}`} onChange={(event) => void changeAccount(instance.id, binding, event.target.value)}>
+                    {instance.authMode === 'ssh_gateway' ? <input className="field-control h-8 text-[12px]" value={accountDrafts[binding.id] ?? binding.accountRef} disabled={!binding.active || busy === `account-${binding.id}`} placeholder={t('settings.jumpServerTargetAccount')} onChange={(event) => setAccountDrafts((current) => ({ ...current, [binding.id]: event.target.value }))} onBlur={(event) => { const value = event.target.value.trim(); if (value && value !== binding.accountRef) void changeAccount(instance.id, binding, value) }} /> : <select className="field-control h-8 text-[12px]" value={binding.accountRef} disabled={!binding.active || busy === `account-${binding.id}`} onChange={(event) => void changeAccount(instance.id, binding, event.target.value)}>
                       {!binding.accountRef ? <option value="">{t('settings.jumpServerNoAccount')}</option> : null}
                       {binding.accounts.filter((account) => account.is_active !== false).map((account) => <option key={accountRef(account)} value={accountRef(account)}>{accountLabel(account)}</option>)}
                     </select>}

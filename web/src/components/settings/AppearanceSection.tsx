@@ -51,18 +51,18 @@ export function AppearanceSection({ language, themeMode, resolvedTheme, onLangua
   }
 
   return (
-    <div className="flex flex-col gap-8">
-      <div className="flex items-center justify-between pb-4 border-b border-ops-border/20">
+    <div className="flex flex-col gap-5">
+      <div className="flex items-center justify-between border-b border-ops-border/20 pb-3">
         <div>
-          <h4 className="text-[14px] font-bold text-ops-text">{t('settings.appearance')}</h4>
-          <p className="text-[10px] font-medium text-ops-muted mt-1 tracking-wider opacity-60">{t('settings.appearanceDescription')}</p>
+          <h4 className="text-[15px] font-bold text-ops-text">{t('settings.appearance')}</h4>
+          <p className="mt-1 text-[12px] font-medium text-ops-muted/80">{t('settings.appearanceDescription')}</p>
         </div>
       </div>
 
-      <section className="bg-ops-deep/40 p-6 rounded-2xl border border-ops-border/20 flex flex-col gap-8">
-        <div className="flex flex-col gap-4">
+      <section className="flex flex-col gap-5 rounded-xl border border-ops-border/25 bg-ops-deep/40 p-4">
+        <div className="flex flex-col gap-2.5">
           <div>
-            <h5 className="text-[12px] font-bold text-ops-text">{t('settings.language')}</h5>
+            <h5 className="text-[13px] font-semibold text-ops-text">{t('settings.language')}</h5>
           </div>
           <div className="flex flex-wrap gap-2">
             {languages.map((option) => (
@@ -78,10 +78,10 @@ export function AppearanceSection({ language, themeMode, resolvedTheme, onLangua
           </div>
         </div>
 
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-2.5">
           <div>
-            <h5 className="text-[12px] font-bold tracking-[0.12em] text-ops-text">{t('settings.theme')}</h5>
-            <p className="text-[10px] font-medium text-ops-muted mt-1 tracking-wider opacity-60">{currentThemeLabel}</p>
+            <h5 className="text-[13px] font-semibold text-ops-text">{t('settings.theme')}</h5>
+            <p className="mt-0.5 text-[12px] font-medium text-ops-muted/80">{currentThemeLabel}</p>
           </div>
           <div className="flex flex-wrap gap-2">
             {themeOptions.map((option) => (
@@ -97,16 +97,16 @@ export function AppearanceSection({ language, themeMode, resolvedTheme, onLangua
           </div>
         </div>
 
-        <div className="flex flex-col gap-4 border-t border-ops-border/20 pt-6">
+        <div className="flex flex-col gap-3 border-t border-ops-border/20 pt-4">
           <div>
-            <h5 className="text-[12px] font-bold tracking-[0.12em] text-ops-text">{t('settings.terminalAppearance')}</h5>
-            <p className="mt-1 text-[10px] font-medium tracking-wider text-ops-muted opacity-60">{t('settings.terminalBackgroundDescription')}</p>
+            <h5 className="text-[13px] font-semibold text-ops-text">{t('settings.terminalAppearance')}</h5>
+            <p className="mt-0.5 text-[12px] font-medium text-ops-muted/80">{t('settings.terminalBackgroundDescription')}</p>
           </div>
 
           <button
             type="button"
             aria-pressed={terminalBackgroundFollowsTheme}
-            className={`flex items-center gap-2 rounded-md border px-3 py-2 text-left text-[10px] font-semibold transition ${terminalBackgroundFollowsTheme ? 'border-ops-cyan/65 bg-ops-cyan/10 text-ops-text' : 'border-ops-border/30 text-ops-muted hover:border-ops-border/55 hover:text-ops-text'}`}
+            className={`flex items-center gap-2 rounded-md border px-3 py-2 text-left text-[12px] font-semibold transition ${terminalBackgroundFollowsTheme ? 'border-ops-cyan/65 bg-ops-cyan/10 text-ops-text' : 'border-ops-border/30 text-ops-muted hover:border-ops-border/55 hover:text-ops-text'}`}
             onClick={resetTerminalBackground}
           >
             <span className="flex h-5 w-5 shrink-0 overflow-hidden rounded border border-ops-border/35">
@@ -114,7 +114,7 @@ export function AppearanceSection({ language, themeMode, resolvedTheme, onLangua
               <span className="h-full w-1/2 bg-[#F3F2EF]" />
             </span>
             <span>{t('settings.terminalFollowTheme')}</span>
-            <span className="ml-auto font-mono text-[9px] opacity-55">{followedTerminalBackground}</span>
+            <span className="ml-auto font-mono text-[12px] opacity-55">{followedTerminalBackground}</span>
           </button>
 
           <div className="grid gap-2 sm:grid-cols-2">
@@ -123,12 +123,12 @@ export function AppearanceSection({ language, themeMode, resolvedTheme, onLangua
                 key={preset.color}
                 type="button"
                 aria-pressed={!terminalBackgroundFollowsTheme && terminalBackground === preset.color}
-                className={`flex items-center gap-2 rounded-md border px-3 py-2 text-left text-[10px] font-semibold transition ${!terminalBackgroundFollowsTheme && terminalBackground === preset.color ? 'border-ops-cyan/65 bg-ops-cyan/10 text-ops-text' : 'border-ops-border/30 text-ops-muted hover:border-ops-border/55 hover:text-ops-text'}`}
+                className={`flex items-center gap-2 rounded-md border px-3 py-2 text-left text-[12px] font-semibold transition ${!terminalBackgroundFollowsTheme && terminalBackground === preset.color ? 'border-ops-cyan/65 bg-ops-cyan/10 text-ops-text' : 'border-ops-border/30 text-ops-muted hover:border-ops-border/55 hover:text-ops-text'}`}
                 onClick={() => setTerminalBackground(preset.color)}
               >
                 <span className="h-5 w-5 shrink-0 rounded border border-ops-border/35" style={{ backgroundColor: preset.color }} />
                 <span className="min-w-0 flex-1 truncate">{t(preset.label)}</span>
-                <span className="font-mono text-[9px] opacity-55">{preset.color}</span>
+                <span className="font-mono text-[12px] opacity-55">{preset.color}</span>
               </button>
             ))}
           </div>
@@ -166,7 +166,7 @@ export function AppearanceSection({ language, themeMode, resolvedTheme, onLangua
                   }
                 }}
               />
-              {customColorInvalid ? <p className="mt-1 text-[10px] text-ops-danger">{t('settings.terminalColorInvalid')}</p> : null}
+              {customColorInvalid ? <p className="mt-1 text-[12px] text-ops-danger">{t('settings.terminalColorInvalid')}</p> : null}
             </div>
             <button type="button" className="button-mini h-9" onClick={resetTerminalBackground}>
               {t('settings.terminalReset')}

@@ -92,7 +92,7 @@ export function ConversationView({
           <div className="flex justify-center">
             <button
               type="button"
-              className="rounded-[4px] border border-ops-border/30 bg-ops-panel/80 px-3 py-1.5 text-[10px] font-semibold text-ops-muted transition hover:border-ops-cyan/40 hover:text-ops-cyan disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-[4px] border border-ops-border/30 bg-ops-panel/80 px-3 py-1.5 text-[12px] font-semibold text-ops-muted transition hover:border-ops-cyan/40 hover:text-ops-cyan disabled:cursor-not-allowed disabled:opacity-50"
               disabled={isLoadingOlder || (!hasMoreBefore && hiddenTurnCount === 0)}
               onClick={() => {
                 if (hiddenTurnCount > 0) {

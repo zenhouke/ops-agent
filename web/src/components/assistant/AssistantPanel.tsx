@@ -15,8 +15,10 @@ type AssistantPanelProps = {
   conversationSummaries: ConversationSummary[]
   activeConversationId: string | null
   activeConversationTitle: string
-  conversationScopeMode: 'single' | 'multi'
-  allowedAssetCount: number
+  assets: Asset[]
+  selectedAssetIds: number[]
+  assetScopeSaving: boolean
+  onChangeSelectedAssetIds: (assetIds: number[]) => Promise<void>
   backgroundRuns: BackgroundRunState[]
   events: EventItem[]
   eventWindow: { hasMoreBefore: boolean } | null
@@ -27,7 +29,6 @@ type AssistantPanelProps = {
   models: string[]
   selectedModel: string
   prompt: string
-  selectedAsset: Asset | null
   contextStatus: ConversationContextStatus | null
   loadError: string | null
   conversationSaveStatus: ConversationSaveStatus
@@ -37,7 +38,6 @@ type AssistantPanelProps = {
   onPromptChange: (prompt: string) => void
   onViewBackgroundRun: (conversationId: string) => void
   onCreateConversation: () => void
-  onCreateMultiAssetConversation: () => void
   onSelectConversation: (conversationId: string) => void
   onDeleteConversation: (conversationId: string) => void
   onRun: (prompt: string, selectedSkillName?: string | null, mode?: 'standard' | 'incident') => Promise<void>
@@ -78,19 +78,19 @@ function ExecutionPlan({ runtime, runtimeCount }: { runtime: RuntimeSnapshot; ru
   const completedCount = runtime.steps.filter((step) => step.status === 'completed').length
   return (
     <details className="mx-auto mt-2 w-[calc(100%-2.5rem)] max-w-[940px] shrink-0 rounded border border-ops-border/30 bg-ops-panel/35 px-3 py-2" open={Boolean(runtime.pendingApprovalStepId)}>
-      <summary className="cursor-pointer select-none text-[11px] font-semibold text-ops-text">
+      <summary className="cursor-pointer select-none text-[13px] font-semibold text-ops-text">
         执行进度 · {completedCount}/{runtime.steps.length} 完成{runtimeCount > 1 ? ` · ${runtimeCount} 次运行` : ''}
       </summary>
       <ol className="mt-2 space-y-1.5 border-t border-ops-border/20 pt-2">
         {runtime.steps.map((step, index) => (
-          <li key={step.stepId} className="grid grid-cols-[18px_minmax(0,1fr)_auto] items-start gap-2 text-[11px]">
-            <span className={`mt-0.5 flex h-4 w-4 items-center justify-center rounded-full border text-[9px] ${step.status === 'completed' ? 'border-ops-green/50 text-ops-green' : step.status === 'failed' ? 'border-ops-danger/50 text-ops-danger' : step.status === 'running' ? 'border-ops-cyan/60 text-ops-cyan' : 'border-ops-border/50 text-ops-muted'}`}>{index + 1}</span>
+          <li key={step.stepId} className="grid grid-cols-[18px_minmax(0,1fr)_auto] items-start gap-2 text-[13px]">
+            <span className={`mt-0.5 flex h-4 w-4 items-center justify-center rounded-full border text-[12px] ${step.status === 'completed' ? 'border-ops-green/50 text-ops-green' : step.status === 'failed' ? 'border-ops-danger/50 text-ops-danger' : step.status === 'running' ? 'border-ops-cyan/60 text-ops-cyan' : 'border-ops-border/50 text-ops-muted'}`}>{index + 1}</span>
             <span className="min-w-0">
               <span className="block font-medium text-ops-text">{step.title}</span>
-              {step.command ? <code className="mt-0.5 block truncate text-[10px] text-ops-muted">{step.command}</code> : null}
-              {step.reason ? <span className="mt-0.5 block text-[10px] text-ops-muted/80">{step.reason}</span> : null}
+              {step.command ? <code className="mt-0.5 block truncate text-[12px] text-ops-muted">{step.command}</code> : null}
+              {step.reason ? <span className="mt-0.5 block text-[12px] text-ops-muted/80">{step.reason}</span> : null}
             </span>
-            <span className={`rounded border px-1.5 py-0.5 text-[9px] ${step.riskLevel === 'high' || step.riskLevel === 'critical' ? 'border-ops-danger/30 text-ops-danger' : 'border-ops-border/30 text-ops-muted'}`}>{step.status}</span>
+            <span className={`rounded border px-1.5 py-0.5 text-[12px] ${step.riskLevel === 'high' || step.riskLevel === 'critical' ? 'border-ops-danger/30 text-ops-danger' : 'border-ops-border/30 text-ops-muted'}`}>{step.status}</span>
           </li>
         ))}
       </ol>
@@ -113,20 +113,20 @@ function TaskStatePanel({ runtime }: { runtime: RuntimeSnapshot }) {
   if (!state.goal && !state.currentRequest && detailCount === 0) return null
   return (
     <details className="mx-auto mt-2 w-[calc(100%-2.5rem)] max-w-[940px] shrink-0 rounded border border-ops-cyan/20 bg-ops-cyan/[0.035] px-3 py-2">
-      <summary className="cursor-pointer select-none text-[11px] font-semibold text-ops-text">
+      <summary className="cursor-pointer select-none text-[13px] font-semibold text-ops-text">
         <span className="mr-2 text-ops-cyan">任务概览</span>
         <span className="text-ops-muted">{state.goal || state.currentRequest}</span>
       </summary>
-      <div className="mt-2 grid gap-2 border-t border-ops-border/20 pt-2 text-[11px] md:grid-cols-2">
+      <div className="mt-2 grid gap-2 border-t border-ops-border/20 pt-2 text-[13px] md:grid-cols-2">
         {state.currentRequest && state.currentRequest !== state.goal ? (
           <div className="rounded border border-ops-border/20 bg-ops-deep/35 px-2.5 py-2 md:col-span-2">
-            <div className="mb-1 text-[9px] font-bold tracking-[0.1em] text-ops-muted">当前请求</div>
+            <div className="mb-1 text-[12px] font-bold tracking-[0.1em] text-ops-muted">当前请求</div>
             <div className="text-ops-text/85">{state.currentRequest}</div>
           </div>
         ) : null}
         {detailSections.map(([label, items]) => items.length > 0 ? (
           <section key={label} className="rounded border border-ops-border/20 bg-ops-deep/35 px-2.5 py-2">
-            <div className="mb-1 text-[9px] font-bold tracking-[0.1em] text-ops-muted">{label}</div>
+            <div className="mb-1 text-[12px] font-bold tracking-[0.1em] text-ops-muted">{label}</div>
             <ul className="space-y-1 text-ops-text/78">{items.map((item) => <li key={item}>· {item}</li>)}</ul>
           </section>
         ) : null)}
@@ -137,8 +137,10 @@ function TaskStatePanel({ runtime }: { runtime: RuntimeSnapshot }) {
 
 export function AssistantPanel({
   activeConversationTitle,
-  conversationScopeMode,
-  allowedAssetCount,
+  assets,
+  selectedAssetIds,
+  assetScopeSaving,
+  onChangeSelectedAssetIds,
   backgroundRuns,
   events,
   eventWindow,
@@ -149,7 +151,6 @@ export function AssistantPanel({
   models,
   selectedModel,
   prompt,
-  selectedAsset,
   contextStatus,
   loadError,
   conversationSaveStatus,
@@ -159,7 +160,6 @@ export function AssistantPanel({
   onPromptChange,
   onViewBackgroundRun,
   onCreateConversation,
-  onCreateMultiAssetConversation,
   onSelectConversation,
   onDeleteConversation,
   onRun,
@@ -178,34 +178,25 @@ export function AssistantPanel({
   const { t } = useAppearance()
   return (
     <section className="flex h-full w-full flex-col overflow-hidden bg-ops-bg" aria-label="任务工作台">
-      <header className="relative z-10 flex h-10 shrink-0 items-center justify-between border-b border-ops-border/25 bg-ops-deep/75 pr-2">
+      <header className="relative z-10 flex h-11 shrink-0 items-center justify-between border-b border-ops-border/25 bg-ops-deep/75 pr-2.5">
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
-          <span className="flex h-10 w-9 items-center justify-center border-r border-ops-border/25 bg-ops-bg text-ops-cyan">
-            <svg viewBox="0 0 24 24" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true"><path d="M12 2 4 6v6c0 5 3.4 8.7 8 10 4.6-1.3 8-5 8-10V6l-8-4Z" /><path d="m9 12 2 2 4-4" /></svg>
+          <span className="flex h-11 w-10 items-center justify-center border-r border-ops-border/25 bg-ops-bg text-ops-cyan">
+            <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true"><path d="M12 2 4 6v6c0 5 3.4 8.7 8 10 4.6-1.3 8-5 8-10V6l-8-4Z" /><path d="m9 12 2 2 4-4" /></svg>
           </span>
-          <h2 className="truncate text-[12px] font-semibold text-ops-text">
-            {activeConversationTitle || t('assistant.unclassifiedMission')}
+          <h2 className="truncate text-[14px] font-semibold text-ops-text">
+            {!activeConversationTitle || activeConversationTitle === 'New' ? t('assistant.unclassifiedMission') : activeConversationTitle}
           </h2>
-          <span className={`rounded border px-1.5 py-0.5 text-[9px] font-semibold ${conversationScopeMode === 'multi' ? 'border-ops-warning/30 bg-ops-warning/[0.08] text-ops-warning' : 'border-ops-border/25 text-ops-muted/65'}`}>
-            {!selectedAsset ? (allowedAssetCount ? `已关联 ${allowedAssetCount} 台` : '未关联设备') : conversationScopeMode === 'multi' ? `多资产 · ${allowedAssetCount} 台` : '单资产'}
+          <span className={`rounded border px-2 py-0.5 text-[12px] font-medium ${selectedAssetIds.length > 1 ? 'border-ops-warning/30 bg-ops-warning/[0.08] text-ops-warning' : selectedAssetIds.length === 1 ? 'border-ops-cyan/30 bg-ops-cyan/[0.08] text-ops-cyan' : 'border-ops-border/25 text-ops-muted/75'}`}>
+            {selectedAssetIds.length === 0 ? '未选资产' : selectedAssetIds.length === 1 ? `1 台资产` : `${selectedAssetIds.length} 台资产`}
           </span>
-          <span className="hidden items-center gap-1.5 text-[9px] text-ops-muted/60 lg:inline-flex"><span className="h-1.5 w-1.5 rounded-full bg-ops-green" />任务工作台</span>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1.5">
           <span
-            className={`mr-1 text-[9px] font-semibold ${conversationSaveStatus === 'failed' ? 'text-ops-danger' : 'text-ops-muted/55'}`}
+            className={`mr-1 text-[12px] font-medium ${conversationSaveStatus === 'failed' ? 'text-ops-danger' : 'text-ops-muted/65'}`}
             role={conversationSaveStatus === 'failed' ? 'alert' : 'status'}
           >
             {conversationSaveStatus === 'saving' ? '保存中…' : conversationSaveStatus === 'saved' ? '已保存' : conversationSaveStatus === 'failed' ? '保存失败' : ''}
           </span>
-          <button
-            type="button"
-            className="desktop-toolbar-button"
-            onClick={onCreateMultiAssetConversation}
-            title="选择主资产和任务资产范围"
-          >
-            新建多资产任务
-          </button>
           <button
             type="button"
             className="desktop-toolbar-button"
@@ -258,14 +249,14 @@ export function AssistantPanel({
               {backgroundRuns.slice(0, 3).map((run) => {
                 const info = backgroundRunCopy(run)
                 return (
-                  <div key={run.conversationId} className={`flex items-center gap-3 rounded-md border-l-2 border-y border-r px-3 py-2 text-[11px] font-semibold ${info.tone === 'warning' ? 'border-ops-warning/35 bg-ops-warning/8 text-ops-warning' : info.tone === 'danger' ? 'border-ops-danger/35 bg-ops-danger/8 text-ops-danger' : info.tone === 'success' ? 'border-ops-emerald/30 bg-ops-emerald/8 text-ops-emerald' : 'border-ops-cyan/30 bg-ops-cyan/8 text-ops-cyan'}`}>
+                  <div key={run.conversationId} className={`flex items-center gap-3 rounded-md border-l-2 border-y border-r px-3 py-2 text-[13px] font-semibold ${info.tone === 'warning' ? 'border-ops-warning/35 bg-ops-warning/8 text-ops-warning' : info.tone === 'danger' ? 'border-ops-danger/35 bg-ops-danger/8 text-ops-danger' : info.tone === 'success' ? 'border-ops-emerald/30 bg-ops-emerald/8 text-ops-emerald' : 'border-ops-cyan/30 bg-ops-cyan/8 text-ops-cyan'}`}>
                     <span className="min-w-0 flex-1 truncate">{info.message} · {run.assetName}</span>
-                    {run.hasUnread ? <span className="rounded-full bg-current/10 px-2 py-0.5 text-[10px]">有新输出</span> : null}
-                    <button type="button" className="shrink-0 rounded-xl border border-current/30 px-3 py-1.5 text-[10px] font-black transition hover:bg-current/10 active:scale-95" onClick={() => onViewBackgroundRun(run.conversationId)}>{info.action}</button>
+                    {run.hasUnread ? <span className="rounded-full bg-current/10 px-2 py-0.5 text-[12px]">有新输出</span> : null}
+                    <button type="button" className="shrink-0 rounded-xl border border-current/30 px-3 py-1.5 text-[12px] font-black transition hover:bg-current/10 active:scale-95" onClick={() => onViewBackgroundRun(run.conversationId)}>{info.action}</button>
                   </div>
                 )
               })}
-              {backgroundRuns.length > 3 ? <div className="px-2 text-[10px] text-ops-muted">另有 {backgroundRuns.length - 3} 个后台任务</div> : null}
+              {backgroundRuns.length > 3 ? <div className="px-2 text-[12px] text-ops-muted">另有 {backgroundRuns.length - 3} 个后台任务</div> : null}
             </div>
           ) : null}
 
@@ -290,7 +281,10 @@ export function AssistantPanel({
             prompt={prompt}
             models={models}
             selectedModel={selectedModel}
-            selectedAsset={selectedAsset}
+            assets={assets}
+            selectedAssetIds={selectedAssetIds}
+            assetScopeSaving={assetScopeSaving}
+            onChangeSelectedAssetIds={onChangeSelectedAssetIds}
             contextStatus={contextStatus}
             blockedRun={null}
             onPromptChange={onPromptChange}

@@ -191,14 +191,14 @@ export function SchedulerSection({ assets }: SchedulerSectionProps) {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h4 className="text-xs font-bold text-ops-cyan tracking-wider">{t('scheduler.title')}</h4>
-          <p className="text-[10px] text-ops-muted mt-0.5">{t('scheduler.description')}</p>
+          <p className="text-[12px] text-ops-muted mt-0.5">{t('scheduler.description')}</p>
         </div>
         {!showForm && (
           <button
             type="button"
             onClick={startCreate}
             disabled={!hasAssets}
-            className="button h-8 px-4 text-[10px] font-black tracking-widest text-ops-cyan border border-ops-cyan/35 bg-ops-cyan/10 hover:bg-ops-cyan/20 active:scale-95 transition-all disabled:opacity-40"
+            className="button h-8 px-4 text-[12px] font-black text-ops-cyan border border-ops-cyan/35 bg-ops-cyan/10 hover:bg-ops-cyan/20 active:scale-95 transition-all disabled:opacity-40"
           >
             {t('scheduler.newJob')}
           </button>
@@ -206,13 +206,13 @@ export function SchedulerSection({ assets }: SchedulerSectionProps) {
       </div>
 
       {!hasAssets ? (
-        <div className="rounded-lg border border-ops-warning/25 bg-ops-warning/10 p-3 text-[11px] font-bold text-ops-warning">
+        <div className="rounded-lg border border-ops-warning/25 bg-ops-warning/10 p-3 text-[13px] font-bold text-ops-warning">
           {t('scheduler.noAssetsHelp')}
         </div>
       ) : null}
 
       {error && (
-        <div className="p-3 rounded-lg border border-ops-danger/30 bg-ops-danger/10 text-ops-danger text-[11px] font-bold">
+        <div className="p-3 rounded-lg border border-ops-danger/30 bg-ops-danger/10 text-ops-danger text-[13px] font-bold">
           {error}
         </div>
       )}
@@ -225,24 +225,24 @@ export function SchedulerSection({ assets }: SchedulerSectionProps) {
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <div className="flex flex-col space-y-1.5">
-              <label className="text-[10px] font-black text-ops-muted tracking-wider">{t('scheduler.jobName')}</label>
+              <label className="text-[12px] font-black text-ops-muted tracking-wider">{t('scheduler.jobName')}</label>
               <input
                 type="text"
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder={t('scheduler.jobNamePlaceholder')}
-                className="h-9 w-full rounded-lg bg-ops-deep px-3 text-[11px] font-medium text-ops-text border border-ops-border/20 focus:border-ops-cyan/40 focus:ring-1 focus:ring-ops-cyan/35 transition-all outline-none"
+                className="h-9 w-full rounded-lg bg-ops-deep px-3 text-[13px] font-medium text-ops-text border border-ops-border/20 focus:border-ops-cyan/40 focus:ring-1 focus:ring-ops-cyan/35 transition-all outline-none"
               />
             </div>
 
             <div className="flex flex-col space-y-1.5">
-              <label className="text-[10px] font-black text-ops-muted tracking-wider">{t('scheduler.asset')}</label>
+              <label className="text-[12px] font-black text-ops-muted tracking-wider">{t('scheduler.asset')}</label>
               <select
                 value={assetId}
                 disabled={Boolean(editingJob?.instanceId)}
                 onChange={(e) => setAssetId(Number(e.target.value))}
-                className="h-9 w-full rounded-lg bg-ops-deep px-3 text-[11px] font-medium text-ops-text border border-ops-border/20 focus:border-ops-cyan/40 outline-none"
+                className="h-9 w-full rounded-lg bg-ops-deep px-3 text-[13px] font-medium text-ops-text border border-ops-border/20 focus:border-ops-cyan/40 outline-none"
               >
                 {editingJob?.instanceId ? <option value={0}>组织：{editingJob.organization || "未识别组织"}</option> : null}
                 {assets.map((asset) => (
@@ -256,11 +256,11 @@ export function SchedulerSection({ assets }: SchedulerSectionProps) {
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <div className="flex flex-col space-y-1.5">
-              <label className="text-[10px] font-black text-ops-muted tracking-wider">{t('scheduler.interval')}</label>
+              <label className="text-[12px] font-black text-ops-muted tracking-wider">{t('scheduler.interval')}</label>
               <select
                 value={intervalSeconds}
                 onChange={(e) => setIntervalSeconds(Number(e.target.value))}
-                className="h-9 w-full rounded-lg bg-ops-deep px-3 text-[11px] font-medium text-ops-text border border-ops-border/20 focus:border-ops-cyan/40 outline-none"
+                className="h-9 w-full rounded-lg bg-ops-deep px-3 text-[13px] font-medium text-ops-text border border-ops-border/20 focus:border-ops-cyan/40 outline-none"
               >
                 <option value={60}>{t('scheduler.everyMinute')}</option>
                 <option value={300}>{t('scheduler.everyFiveMinutes')}</option>
@@ -280,7 +280,7 @@ export function SchedulerSection({ assets }: SchedulerSectionProps) {
                 onChange={(e) => setEnabled(e.target.checked)}
                 className="h-4 w-4 rounded border-ops-border/40 bg-ops-deep text-ops-cyan outline-none"
               />
-              <label htmlFor="job-enabled" className="text-[11px] font-bold text-ops-text cursor-pointer select-none">
+              <label htmlFor="job-enabled" className="text-[13px] font-bold text-ops-text cursor-pointer select-none">
                 {t('scheduler.enableJob')}
               </label>
             </div>
@@ -288,14 +288,14 @@ export function SchedulerSection({ assets }: SchedulerSectionProps) {
 
           <div className="flex flex-col space-y-1.5">
             <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
-              <label className="text-[10px] font-black text-ops-muted tracking-wider">{t('scheduler.prompt')}</label>
+              <label className="text-[12px] font-black text-ops-muted tracking-wider">{t('scheduler.prompt')}</label>
               <div className="flex flex-wrap gap-2">
                 {PRESET_PROMPTS.map((preset, idx) => (
                   <button
                     key={idx}
                     type="button"
                     onClick={() => setPrompt(preset.value)}
-                    className="text-[9px] font-bold text-ops-cyan/80 hover:text-ops-cyan transition-colors"
+                    className="text-[12px] font-bold text-ops-cyan/80 hover:text-ops-cyan transition-colors"
                   >
                     [{preset.label}]
                   </button>
@@ -308,7 +308,7 @@ export function SchedulerSection({ assets }: SchedulerSectionProps) {
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               placeholder={t('scheduler.promptPlaceholder')}
-              className="w-full rounded-lg bg-ops-deep p-3 text-[11px] font-medium text-ops-text border border-ops-border/20 focus:border-ops-cyan/40 focus:ring-1 focus:ring-ops-cyan/35 transition-all outline-none resize-y"
+              className="w-full rounded-lg bg-ops-deep p-3 text-[13px] font-medium text-ops-text border border-ops-border/20 focus:border-ops-cyan/40 focus:ring-1 focus:ring-ops-cyan/35 transition-all outline-none resize-y"
             />
           </div>
 
@@ -316,14 +316,14 @@ export function SchedulerSection({ assets }: SchedulerSectionProps) {
             <button
               type="button"
               onClick={() => setShowForm(false)}
-              className="button h-8 px-4 text-[10px] font-bold text-ops-muted hover:text-ops-text active:scale-95 transition-all"
+              className="button h-8 px-4 text-[12px] font-bold text-ops-muted hover:text-ops-text active:scale-95 transition-all"
             >
               {t('common.cancel')}
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="button h-8 px-5 text-[10px] font-bold text-ops-text bg-ops-cyan/20 border border-ops-cyan/40 hover:bg-ops-cyan/35 active:scale-95 transition-all disabled:opacity-50"
+              className="button h-8 px-5 text-[12px] font-bold text-ops-text bg-ops-cyan/20 border border-ops-cyan/40 hover:bg-ops-cyan/35 active:scale-95 transition-all disabled:opacity-50"
             >
               {saving ? t('settings.saving') : t('scheduler.confirmSave')}
             </button>
@@ -334,7 +334,7 @@ export function SchedulerSection({ assets }: SchedulerSectionProps) {
       {!showForm && (
         <div className="flex-1 overflow-y-auto custom-scrollbar border border-ops-border/15 rounded-xl bg-ops-panel/20">
           {loading ? (
-            <div className="flex items-center justify-center h-48 text-ops-muted text-[11px] font-bold">
+            <div className="flex items-center justify-center h-48 text-ops-muted text-[13px] font-bold">
               {t('scheduler.loadingJobs')}
             </div>
           ) : jobs.length === 0 ? (
@@ -343,7 +343,7 @@ export function SchedulerSection({ assets }: SchedulerSectionProps) {
                 <circle cx="12" cy="12" r="10" />
                 <polyline points="12 6 12 12 16 14" />
               </svg>
-              <p className="text-[10px] font-bold tracking-wider">{t('scheduler.empty')}</p>
+              <p className="text-[12px] font-bold tracking-wider">{t('scheduler.empty')}</p>
             </div>
           ) : (
             <div className="divide-y divide-ops-border/10">
@@ -351,7 +351,7 @@ export function SchedulerSection({ assets }: SchedulerSectionProps) {
                 <div key={job.id} className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 bg-ops-deep/10 hover:bg-ops-deep/20 transition-all">
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
-                      <span className={`inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[9px] font-bold tracking-wide border ${
+                      <span className={`inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[12px] font-bold tracking-wide border ${
                         job.enabled
                           ? 'border-ops-emerald/30 bg-ops-emerald/10 text-ops-emerald'
                           : 'border-ops-border/30 bg-ops-border/10 text-ops-muted'
@@ -362,7 +362,7 @@ export function SchedulerSection({ assets }: SchedulerSectionProps) {
                       <h5 className="text-[12px] font-black text-ops-text">{job.name}</h5>
                     </div>
 
-                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-ops-muted font-medium pt-1">
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-ops-muted font-medium pt-1">
                       <span>{t('scheduler.assetLabel')} <strong className="text-ops-cyan/90 font-bold">{job.instanceId ? `组织：${job.organization || "未识别组织"}` : getAssetName(job.assetId)}</strong></span>
                       <span>{t('scheduler.intervalLabel')} <strong className="text-ops-text font-bold">{formatInterval(job.intervalSeconds)}</strong></span>
                       <span>{t('scheduler.lastRunLabel')} <strong className="text-ops-text font-bold">{formatTime(job.lastRunAt)}</strong></span>
@@ -373,7 +373,7 @@ export function SchedulerSection({ assets }: SchedulerSectionProps) {
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
                     {triggerStatus[job.id] ? (
-                      <span className="text-[9px] font-bold text-ops-cyan bg-ops-cyan/10 border border-ops-cyan/20 px-2 py-1 rounded">
+                      <span className="text-[12px] font-bold text-ops-cyan bg-ops-cyan/10 border border-ops-cyan/20 px-2 py-1 rounded">
                         {triggerStatus[job.id]}
                       </span>
                     ) : null}
@@ -382,21 +382,21 @@ export function SchedulerSection({ assets }: SchedulerSectionProps) {
                       type="button"
                       disabled={triggeringId !== null || !job.enabled || ['queued', 'running', 'waiting_approval', 'waiting_input', 'resuming'].includes(job.runStatus)}
                       onClick={() => handleTrigger(job.id)}
-                      className="button-mini button-mini-primary h-7 px-3 text-[9px]"
+                      className="button-mini button-mini-primary h-7 px-3 text-[12px]"
                     >
                       {t('scheduler.triggerNow')}
                     </button>
                     <button
                       type="button"
                       onClick={() => startEdit(job)}
-                      className="button-mini h-7 px-3 text-[9px]"
+                      className="button-mini h-7 px-3 text-[12px]"
                     >
                       {t('common.edit')}
                     </button>
                     <button
                       type="button"
                       onClick={() => handleDelete(job.id)}
-                      className="button-mini button-mini-danger h-7 px-3 text-[9px]"
+                      className="button-mini button-mini-danger h-7 px-3 text-[12px]"
                     >
                       {t('common.delete')}
                     </button>

@@ -1,0 +1,17 @@
+{
+  "title": "Desktop diagnostics and updates",
+  "view": "View diagnostics",
+  "retry": "Restart backend",
+  "export": "Export diagnostics",
+  "check": "Check for updates",
+  "install": "Install",
+  "available": "An update is available.",
+  "latest": "This is the latest version.",
+  "confirm": "Install this signed update and restart? Save your work and finish active terminal commands first.",
+  "working": "Working…",
+  "startup": "The local backend could not start. Retry or export diagnostics.",
+  "retryStartup": "Retry startup",
+  "restartConfirm": "Restart the local backend? Active terminal sessions and agent runs will be interrupted.",
+  "eventError": "Unable to subscribe to desktop status updates.",
+  "recovered": "The backend stopped unexpectedly. Recovery was attempted. Review interrupted tasks and reconnect terminal sessions."
+}

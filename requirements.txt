@@ -56,5 +56,6 @@ typing_extensions==4.15.0
 urllib3==2.8.0
 uuid_utils==0.14.1
 uvicorn==0.46.0
+websockets==15.0.1
 xxhash==3.7.0
 zstandard==0.25.0

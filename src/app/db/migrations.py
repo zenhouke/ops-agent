@@ -74,12 +74,13 @@ def create_pre_migration_backup(from_version: int, to_version: int) -> Path:
     ensure_private_file(database_backup)
 
     files = {"ops_agent.db": _sha256(database_backup)}
-    secret_key = APP_DIR / "secret.key"
-    if secret_key.is_file():
-        copied_key = backup_dir / "secret.key"
-        shutil.copyfile(secret_key, copied_key)
-        ensure_private_file(copied_key)
-        files["secret.key"] = _sha256(copied_key)
+    for name in ('secret.key', 'secret.protected', 'secret-account', 'secret-service'):
+        secret_key = APP_DIR / name
+        if secret_key.is_file():
+            copied_key = backup_dir / name
+            shutil.copyfile(secret_key, copied_key)
+            ensure_private_file(copied_key)
+            files[name] = _sha256(copied_key)
     atomic_write_json(
         backup_dir / "manifest.json",
         {

@@ -294,17 +294,17 @@ export function NetworkTopologyWorkspace({ assets, onOpenAsset }: { assets: Asse
   return <section className="relative flex h-full min-h-0 flex-col bg-ops-bg">
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-ops-border/35 bg-ops-panel/60 px-5 py-3">
       <div>
-        <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-ops-cyan/70">Network discovery</div>
+        <div className="text-[12px] font-medium text-ops-cyan/80">网络发现</div>
         <h1 className="mt-0.5 text-[15px] font-semibold text-ops-text">{selectedOrganization ? `${selectedOrganization.name} · 网络拓扑` : '组织网络拓扑'}</h1>
       </div>
       <div className="flex items-center gap-2">
-        <label className="flex items-center gap-1.5 text-[10px] text-ops-muted/70">
+        <label className="flex items-center gap-1.5 text-[12px] text-ops-muted/70">
           并发数
           <select
             value={maxConcurrency}
             disabled={busy}
             onChange={(event) => setMaxConcurrency(Number(event.target.value))}
-            className="rounded-[4px] border border-ops-border/45 bg-ops-deep px-2 py-1.5 text-[11px] text-ops-text outline-none"
+            className="rounded-[4px] border border-ops-border/45 bg-ops-deep px-2 py-1.5 text-[13px] text-ops-text outline-none"
           >
             {CONCURRENCY_OPTIONS.map((value) => <option key={value} value={value}>{value}</option>)}
           </select>
@@ -313,7 +313,7 @@ export function NetworkTopologyWorkspace({ assets, onOpenAsset }: { assets: Asse
           type="button"
           disabled={busy || collecting || loadingOrganizations || !selectedOrganization?.networkAssetIds.length}
           onClick={() => setConfirming(true)}
-          className="rounded-[4px] border border-ops-cyan/35 bg-ops-cyan/10 px-3 py-1.5 text-[11px] font-bold text-ops-cyan disabled:opacity-40"
+          className="rounded-[4px] border border-ops-cyan/35 bg-ops-cyan/10 px-3 py-1.5 text-[13px] font-bold text-ops-cyan disabled:opacity-40"
         >
           {busy || collecting ? '后台采集中…' : `采集组织拓扑（${selectedOrganization?.networkAssetIds.length ?? 0}）`}
         </button>
@@ -322,25 +322,25 @@ export function NetworkTopologyWorkspace({ assets, onOpenAsset }: { assets: Asse
 
     <div className="grid min-h-0 flex-1 grid-cols-[260px_minmax(0,1fr)]">
       <aside className="overflow-y-auto border-r border-ops-border/30 bg-ops-panel/30 p-3">
-        <label className="mb-3 flex flex-col gap-2 text-[11px] text-ops-muted">采集范围
+        <label className="mb-3 flex flex-col gap-2 text-[13px] text-ops-muted">采集范围
           <select className="field-control" value={instanceId ?? ''} disabled={busy} onChange={(event) => { setInstanceId(event.target.value ? Number(event.target.value) : null); setOrganizations([]); setOrganization(null) }}>
             <option value="">请选择 SSH 实例</option>
             {instances.map((item) => <option key={item.id} value={item.id}>{item.name} · SSH 组织</option>)}
           </select>
         </label>
         {instanceId !== null ? <div className="mb-3 space-y-3">
-          <label className="flex flex-col gap-2 text-[11px] text-ops-muted">组织
+          <label className="flex flex-col gap-2 text-[13px] text-ops-muted">组织
             <select className="field-control" value={organization === null ? '' : JSON.stringify(organization)} disabled={busy || loadingOrganizations} onChange={(event) => setOrganization(event.target.value ? JSON.parse(event.target.value) as string : null)}>
               <option value="">{loadingOrganizations ? '加载组织…' : '请选择组织'}</option>
               {organizations.map((item) => <option key={item.id} value={JSON.stringify(item.id)}>{item.name} · {item.networkAssetIds.length} 台网络设备</option>)}
             </select>
           </label>
-          <p className="text-[10px] leading-5 text-ops-muted">组织资产由设置中的 JumpServer 同步。{selectedOrganization ? `当前组织已导入 ${selectedOrganization.assetCount} 台可连接资产，其中 ${selectedOrganization.networkAssetIds.length} 台网络设备。` : '请先前往「设置 → JumpServer」同步组织资产。'}</p>
+          <p className="text-[12px] leading-5 text-ops-muted">组织资产由设置中的 JumpServer 同步。{selectedOrganization ? `当前组织已导入 ${selectedOrganization.assetCount} 台可连接资产，其中 ${selectedOrganization.networkAssetIds.length} 台网络设备。` : '请先前往「设置 → JumpServer」同步组织资产。'}</p>
         </div> : null}
         {operations.slice(0, 3).map((op) => <div key={op.id} className="my-3"><OperationPanel operation={op} onRefresh={() => void background.refresh()} onOpenResult={(id) => void openSnapshot(id)} /></div>)}
         {background.error ? <p className="text-xs text-ops-danger">{background.error}</p> : null}
         <div className="my-3 h-px bg-ops-border/25" />
-        <div className="mb-2 text-[10px] font-bold text-ops-muted/60">当前组织的历史快照</div>
+        <div className="mb-2 text-[12px] font-bold text-ops-muted/60">当前组织的历史快照</div>
         <div className="space-y-1">
           {snapshots.filter((snapshot) => snapshot.instanceId === instanceId && snapshot.organization === organization).map((snapshot) => <button
             type="button"
@@ -349,21 +349,21 @@ export function NetworkTopologyWorkspace({ assets, onOpenAsset }: { assets: Asse
             onClick={() => void openSnapshot(snapshot.id)}
             className={`w-full rounded-[4px] border px-2 py-2 text-left ${current?.id === snapshot.id ? 'border-ops-cyan/30 bg-ops-cyan/8' : 'border-transparent hover:bg-ops-border/15'}`}
           >
-            <div className="truncate text-[11px] font-semibold text-ops-text/80">{snapshot.name}</div>
-            <div className="mt-0.5 text-[9px] text-ops-muted/50">{snapshot.status} · {new Date(snapshot.createdAt).toLocaleString()}</div>
+            <div className="truncate text-[13px] font-semibold text-ops-text/80">{snapshot.name}</div>
+            <div className="mt-0.5 text-[12px] text-ops-muted/50">{snapshot.status} · {new Date(snapshot.createdAt).toLocaleString()}</div>
           </button>)}
         </div>
       </aside>
 
       <main className="min-h-0 overflow-auto p-4">
-        {error ? <div className="mb-3 rounded border border-ops-danger/30 bg-ops-danger/8 p-2 text-[11px] text-ops-danger">{error}</div> : null}
-        {focusedNode ? <div className="mb-4 rounded border border-ops-cyan/30 bg-ops-panel/50 p-3 text-[11px]">
+        {error ? <div className="mb-3 rounded border border-ops-danger/30 bg-ops-danger/8 p-2 text-[13px] text-ops-danger">{error}</div> : null}
+        {focusedNode ? <div className="mb-4 rounded border border-ops-cyan/30 bg-ops-panel/50 p-3 text-[13px]">
           <div className="flex flex-wrap items-center justify-between gap-2"><strong>{focusedNode.name} · {focusedNode.host}</strong><div className="flex gap-2">{focusedAsset ? <><button className="button" onClick={() => onOpenAsset(focusedAsset.id, 'terminal')}>打开终端</button><button className="button" onClick={() => onOpenAsset(focusedAsset.id, 'diagnose')}>发起排障</button></> : <span className="text-ops-muted">外部邻居或资产已移除，无法直接操作</span>}</div></div>
           <p className="my-2 text-ops-muted">{focusedNode.vendor} · {focusedNode.model || '型号未知'} · {focusedNode.softwareVersion || '版本未知'} · {focusedNode.serialNumber || '序列号未知'}</p>
           <details><summary className="cursor-pointer text-ops-cyan">接口详情（{focusedNode.interfaces.length}）</summary><div className="mt-2 max-h-64 overflow-auto">{focusedNode.interfaces.map((item, index) => <dl key={index} className="mb-2 grid grid-cols-[120px_1fr] gap-1 border-t border-ops-border/25 pt-2">{Object.entries(item).map(([key, value]) => <div key={key} className="contents"><dt className="text-ops-muted">{key}</dt><dd className="break-all">{typeof value === 'object' ? JSON.stringify(value) : String(value ?? '')}</dd></div>)}</dl>)}</div></details>
         </div> : null}
         {!current ? <div className="flex h-full items-center justify-center text-[12px] text-ops-muted/55">{selectedOrganization ? `「${selectedOrganization.name}」暂无组织拓扑，请采集该组织的网络设备。` : '请选择 SSH 实例和组织；若尚未配置，请前往「设置 → JumpServer」配置并同步资产。'}</div> : <>
-          <div className="mb-3 flex flex-wrap items-center gap-3 text-[10px] text-ops-muted/60">
+          <div className="mb-3 flex flex-wrap items-center gap-3 text-[12px] text-ops-muted/60">
             <span>{current.nodes?.length ?? 0} 节点</span>
             <span>{current.links?.length ?? 0} 链路</span>
             <span>{logicalLinkGroups.length} 组设备互联</span>
@@ -371,11 +371,11 @@ export function NetworkTopologyWorkspace({ assets, onOpenAsset }: { assets: Asse
             <span className={statusClass}>{current.status}</span>
             {(current.links?.length ?? 0) > 0 ? <div className="ml-auto flex items-center gap-2">{focusedNodeId ? <button
               type="button"
-              className="rounded border border-ops-cyan/35 bg-ops-cyan/8 px-2 py-1 text-[10px] text-ops-cyan hover:bg-ops-cyan/12"
+              className="rounded border border-ops-cyan/35 bg-ops-cyan/8 px-2 py-1 text-[12px] text-ops-cyan hover:bg-ops-cyan/12"
               onClick={() => setFocusedNodeId(null)}
             >清除设备聚焦</button> : null}<button
               type="button"
-              className="rounded border border-ops-border/30 px-2 py-1 text-[10px] text-ops-muted hover:border-ops-border/50 hover:text-ops-text"
+              className="rounded border border-ops-border/30 px-2 py-1 text-[12px] text-ops-muted hover:border-ops-border/50 hover:text-ops-text"
               aria-pressed={showPhysicalLinks}
               onClick={() => {
                 setHoveredLinkKey(null)
@@ -383,16 +383,16 @@ export function NetworkTopologyWorkspace({ assets, onOpenAsset }: { assets: Asse
               }}
             >{showPhysicalLinks ? '合并同设备链路' : `展开物理链路（${current.links?.length ?? 0}）`}</button><button
               type="button"
-              className="rounded border border-ops-border/30 px-2 py-1 text-[10px] text-ops-muted hover:border-ops-border/50 hover:text-ops-text"
+              className="rounded border border-ops-border/30 px-2 py-1 text-[12px] text-ops-muted hover:border-ops-border/50 hover:text-ops-text"
               aria-pressed={showLinkLabels}
               onClick={() => setShowLinkLabels((visible) => !visible)}
             >{showLinkLabels ? '隐藏链路标签' : '显示链路标签'}</button></div> : null}
           </div>
-          {(current.links?.length ?? 0) > 0 ? <div className="mb-3 min-h-[44px] rounded-[5px] border border-ops-border/25 bg-ops-panel/30 px-3 py-2 text-[10px] text-ops-muted/70">
+          {(current.links?.length ?? 0) > 0 ? <div className="mb-3 min-h-[44px] rounded-[5px] border border-ops-border/25 bg-ops-panel/30 px-3 py-2 text-[12px] text-ops-muted/70">
             {hoveredLinkGroup ? <div className="flex flex-wrap items-start gap-x-4 gap-y-1">
               <span className="font-semibold text-ops-text">{nodeNames.get(hoveredLinkGroup.source) ?? hoveredLinkGroup.source} ↔ {nodeNames.get(hoveredLinkGroup.target) ?? hoveredLinkGroup.target}</span>
               <span className="text-ops-cyan">{hoveredLinkGroup.links.length} 条物理链路</span>
-              <span className="w-full font-mono text-[9px] text-ops-muted/65">
+              <span className="w-full font-mono text-[12px] text-ops-muted/65">
                 {hoveredLinkGroup.links.slice(0, 6).map((link) => `${link.protocol} ${link.sourceInterface} ↔ ${link.targetInterface}`).join(' · ')}
                 {hoveredLinkGroup.links.length > 6 ? ` · 另 ${hoveredLinkGroup.links.length - 6} 条` : ''}
               </span>
@@ -508,12 +508,12 @@ export function NetworkTopologyWorkspace({ assets, onOpenAsset }: { assets: Asse
           </div> : <div className="flex min-h-[300px] items-center justify-center rounded-[5px] border border-ops-border/30 bg-ops-deep/40 text-center text-[12px] text-ops-muted/60">
             本次没有采集到有效节点，请查看下方错误后重新选择设备。
           </div>}
-          {(current.nodes?.length ?? 0) > 0 ? <p className="mt-2 text-[9px] leading-4 text-ops-muted/55">
+          {(current.nodes?.length ?? 0) > 0 ? <p className="mt-2 text-[12px] leading-4 text-ops-muted/55">
             层级由设备名称、型号和链路连接度自动推断；“外部”表示未纳入本次采集，不等同于已确认的运营商设备。悬停节点可查看归类信息。
           </p> : null}
           {current.errors.length ? <div className="mt-3 rounded border border-ops-warning/25 bg-ops-warning/5 p-3">
-            <div className="mb-2 text-[10px] font-bold text-ops-warning">采集错误（{current.errors.length}）</div>
-            <ul className="max-h-44 space-y-1 overflow-y-auto text-[10px] text-ops-warning/90">
+            <div className="mb-2 text-[12px] font-bold text-ops-warning">采集错误（{current.errors.length}）</div>
+            <ul className="max-h-44 space-y-1 overflow-y-auto text-[12px] text-ops-warning/90">
               {current.errors.map((item, index) => <li key={`${item.assetId ?? 'unknown'}-${index}`}><span className="font-semibold">{item.assetName ?? item.assetId}：</span>{item.message}</li>)}
             </ul>
           </div> : null}
@@ -524,15 +524,15 @@ export function NetworkTopologyWorkspace({ assets, onOpenAsset }: { assets: Asse
     {confirming ? <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-6" role="presentation">
       <div role="dialog" aria-modal="true" aria-labelledby="topology-confirm-title" className="w-full max-w-lg rounded-[6px] border border-ops-border/55 bg-ops-panel p-5 shadow-2xl">
         <h2 id="topology-confirm-title" className="text-[14px] font-semibold text-ops-text">确认只读拓扑采集</h2>
-        <p className="mt-2 text-[11px] leading-5 text-ops-muted/75">
+        <p className="mt-2 text-[13px] leading-5 text-ops-muted/75">
           {selectedOrganization ? `将通过 SSH 采集组织「${selectedOrganization.name}」的 ${selectedOrganization.networkAssetIds.length} 台网络设备` : '请选择组织'}，最多同时采集 {maxConcurrency} 台。系统只执行版本、接口和 LLDP/CDP 邻居查询，不进入配置模式。
         </p>
-        <div className="mt-3 max-h-40 overflow-y-auto rounded-[4px] border border-ops-border/35 bg-ops-deep/60 p-2 text-[10px] text-ops-text/75">
+        <div className="mt-3 max-h-40 overflow-y-auto rounded-[4px] border border-ops-border/35 bg-ops-deep/60 p-2 text-[12px] text-ops-text/75">
           {(assets.filter((asset) => selectedOrganization?.networkAssetIds.includes(asset.id))).map((asset) => <div key={asset.id} className="flex justify-between gap-3 py-0.5"><span className="truncate">{asset.name}</span><span className="shrink-0 text-ops-muted/55">{asset.assetType}</span></div>)}
         </div>
         <div className="mt-5 flex justify-end gap-2">
-          <button type="button" onClick={() => setConfirming(false)} className="rounded-[4px] border border-ops-border/45 px-3 py-1.5 text-[11px] text-ops-muted hover:text-ops-text">取消</button>
-          <button type="button" onClick={() => void collect()} className="rounded-[4px] border border-ops-cyan/40 bg-ops-cyan/15 px-3 py-1.5 text-[11px] font-semibold text-ops-cyan">开始采集</button>
+          <button type="button" onClick={() => setConfirming(false)} className="rounded-[4px] border border-ops-border/45 px-3 py-1.5 text-[13px] text-ops-muted hover:text-ops-text">取消</button>
+          <button type="button" onClick={() => void collect()} className="rounded-[4px] border border-ops-cyan/40 bg-ops-cyan/15 px-3 py-1.5 text-[13px] font-semibold text-ops-cyan">开始采集</button>
         </div>
       </div>
     </div> : null}

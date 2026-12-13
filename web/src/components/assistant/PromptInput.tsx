@@ -1,15 +1,19 @@
 import { useAppearance } from '../../hooks/useAppearance'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useSkillPackages } from '../../hooks/useSkillPackages'
 import type { BackgroundRunStatus } from '../../hooks/console/agentRunSupport'
 import type { Asset, ConversationContextStatus } from '../../types/ops'
+import { AssetScopeSelector } from './AssetScopeSelector'
 import { ModelSelector } from './ModelSelector'
 
 type PromptInputProps = {
   prompt: string
   models: string[]
   selectedModel: string
-  selectedAsset: Asset | null
+  assets: Asset[]
+  selectedAssetIds: number[]
+  assetScopeSaving?: boolean
+  onChangeSelectedAssetIds: (assetIds: number[]) => Promise<void> | void
   contextStatus: ConversationContextStatus | null
   blockedRun: { message: string; actionLabel: string } | null
   onViewBlockedRun?: () => void
@@ -22,42 +26,29 @@ type PromptInputProps = {
 }
 
 function contextStatusColor(status: ConversationContextStatus | null) {
-  if (!status) return 'rgba(148,163,184,0.55)'
+  if (!status) return 'rgba(148,163,184,0.65)'
   if (status.contextStatus === 'critical') return '#ef4444'
   if (status.contextStatus === 'warning') return '#f59e0b'
-  return '#06b6d4'
+  return 'rgba(226,232,240,0.85)'
 }
 
 function contextPercent(status: ConversationContextStatus | null) {
   return Math.max(0, Math.min(100, status?.contextPercent ?? 0))
 }
 
-function formatTokenCount(value: number) {
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`
-  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}K`
-  return `${value}`
-}
-
 function contextLabel(status: ConversationContextStatus | null) {
   return status ? `${contextPercent(status)}%` : '--%'
 }
 
-function contextUsageLabel(status: ConversationContextStatus | null) {
-  if (!status?.tokenUsage) return contextLabel(status)
-  if (status.tokenUsage.measurement === 'unavailable') return `${contextLabel(status)} · tokens --`
-  const input = status.contextMeasurement === 'reported' && status.requestInputTokens != null
-    ? `最近输入 ${formatTokenCount(status.requestInputTokens)} · 缓存命中 ${formatTokenCount(status.cacheReadTokens ?? 0)}`
-    : '历史估算'
-  return `${input} · ${contextLabel(status)} · 累计 ${formatTokenCount(status.tokenUsage.totalTokens)} tokens`
-}
-
 function contextUsageTitle(status: ConversationContextStatus | null) {
-  if (!status?.tokenUsage) return contextLabel(status)
+  if (!status?.tokenUsage) return `上下文窗口 ${contextLabel(status)}`
   const usage = status.tokenUsage
   if (usage.measurement === 'unavailable') {
     return `上下文窗口 ${contextLabel(status)}；当前模型没有返回可核验的 token 用量`
   }
-  const request = status.contextMeasurement === 'reported' ? `最近一次调用输入 ${status.requestInputTokens} tokens（含缓存读取 ${status.cacheReadTokens ?? 0}、写入 ${status.cacheWriteTokens ?? 0}）；` : '历史上下文估算，尚无本次调用的实际用量；'
+  const request = status.contextMeasurement === 'reported'
+    ? `最近一次调用输入 ${status.requestInputTokens} tokens（含缓存读取 ${status.cacheReadTokens ?? 0}、写入 ${status.cacheWriteTokens ?? 0}）；`
+    : '历史上下文估算，尚无本次调用的实际用量；'
   return `${request}上下文窗口 ${contextLabel(status)}；本会话真实累计 ${usage.totalTokens} tokens（input ${usage.inputTokens}，output ${usage.outputTokens}，cache read ${usage.cacheReadInputTokens}，cache write ${usage.cacheCreationInputTokens}）`
 }
 
@@ -102,7 +93,10 @@ export function PromptInput({
   prompt,
   models,
   selectedModel,
-  selectedAsset,
+  assets,
+  selectedAssetIds,
+  assetScopeSaving = false,
+  onChangeSelectedAssetIds,
   contextStatus,
   blockedRun,
   onViewBlockedRun,
@@ -116,8 +110,12 @@ export function PromptInput({
   const { t } = useAppearance()
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const { skillPackages, loading: skillsLoading, loadSkillPackages } = useSkillPackages()
-  const [incidentMode, setIncidentMode] = useState(false)
   const runningCopy = activePromptCopy(runStatus)
+
+  const selectedAssets = useMemo(() => {
+    const idSet = new Set(selectedAssetIds)
+    return assets.filter((asset) => idSet.has(asset.id))
+  }, [assets, selectedAssetIds])
 
   const slashSuggestionQuery = useMemo(() => getSlashSuggestionQuery(prompt), [prompt])
   const shouldShowSlashSuggestions = slashSuggestionQuery !== null
@@ -126,7 +124,6 @@ export function PromptInput({
     if (!shouldShowSlashSuggestions) {
       return
     }
-
     void loadSkillPackages()
   }, [loadSkillPackages, shouldShowSlashSuggestions])
 
@@ -134,7 +131,6 @@ export function PromptInput({
     if (slashSuggestionQuery === null) {
       return []
     }
-
     const query = slashSuggestionQuery.toLowerCase()
     return (skillPackages ?? []).filter((skill) => skill.name.toLowerCase().startsWith(query))
   }, [skillPackages, slashSuggestionQuery])
@@ -143,9 +139,7 @@ export function PromptInput({
     onPromptChange(`/${skillName} `)
     requestAnimationFrame(() => {
       const textarea = textareaRef.current
-      if (!textarea) {
-        return
-      }
+      if (!textarea) return
       textarea.focus()
       const cursor = textarea.value.length
       textarea.setSelectionRange(cursor, cursor)
@@ -154,12 +148,7 @@ export function PromptInput({
 
   const submitPrompt = async () => {
     const currentPrompt = prompt
-
-    if (!currentPrompt.trim()) {
-      return
-    }
-
-    if (blockedRun) {
+    if (!currentPrompt.trim() || blockedRun) {
       return
     }
 
@@ -179,58 +168,85 @@ export function PromptInput({
     onPromptChange('')
 
     try {
-      await onRun(nextPrompt, selectedSkillName, incidentMode ? 'incident' : 'standard')
-    }
-    catch {
+      await onRun(nextPrompt, selectedSkillName, 'standard')
+    } catch {
       onPromptChange(currentPrompt)
     }
   }
 
+  const removeSelectedAsset = (assetId: number) => {
+    if (isRunning || assetScopeSaving) return
+    void onChangeSelectedAssetIds(selectedAssetIds.filter((id) => id !== assetId))
+  }
+
+  const canSend = Boolean(prompt.trim()) && !blockedRun
+  const pct = contextPercent(contextStatus)
+  const radius = 8
+  const circumference = 2 * Math.PI * radius
+  const dashOffset = circumference * (1 - pct / 100)
+
   return (
-    <div className="relative mx-auto mb-2 mt-1 w-[calc(100%-2.5rem)] max-w-[980px] shrink-0 rounded-[18px] border border-ops-border/35 bg-ops-panel/80 shadow-[0_10px_32px_rgb(var(--ops-bg)/0.28)] transition-all duration-200 focus-within:border-ops-text/35 focus-within:ring-1 focus-within:ring-ops-text/10">
-      <div className="relative overflow-visible rounded-[17px]">
+    <div className="relative mx-auto mb-3 mt-1 w-[calc(100%-2.5rem)] max-w-[920px] shrink-0 rounded-[22px] border border-ops-border/45 bg-ops-panel/90 shadow-[0_12px_36px_rgb(var(--ops-bg)/0.34)] transition-all duration-200 focus-within:border-ops-text/30">
+      <div className="relative overflow-visible rounded-[21px]">
         <label className="sr-only" htmlFor="prompt-input">
           {t('assistant.commandInput')}
         </label>
-        <div className="relative">
-          <textarea
-            id="prompt-input"
-            ref={textareaRef}
-            className={`min-h-[58px] w-full resize-none bg-transparent px-4 pb-2 pt-3.5 text-[13px] font-medium leading-relaxed text-ops-text caret-ops-text outline-none placeholder:text-ops-muted/35 scrollbar-thin ${isRunning ? 'pr-28' : 'pr-20'}`}
-            value={prompt}
-            onChange={(event) => onPromptChange(event.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault()
-                void submitPrompt()
-              }
-            }}
-            placeholder={isRunning ? runningCopy.placeholder : selectedAsset ? t('assistant.promptPlaceholder') : '直接描述问题；需要设备时，Agent 会查找并申请连接…'}
-          />
 
-          <button
-            className={`absolute bottom-2 right-3 flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border px-3 text-[10px] font-bold transition-all duration-200 active:scale-95 ${prompt.trim() && !blockedRun
-              ? 'border-ops-text bg-ops-text text-ops-bg hover:bg-ops-text/85'
-              : 'cursor-not-allowed border-ops-border/20 bg-ops-panel/70 text-ops-muted/25'
-              }`}
-            type="button"
-            onClick={() => void submitPrompt()}
-            disabled={!prompt.trim() || Boolean(blockedRun)}
-            aria-label={isRunning ? runningCopy.sendLabel : t('assistant.runMission')}
-            title={isRunning ? runningCopy.sendTitle : undefined}
-          >
-            <span>{isRunning ? runningCopy.sendLabel : '发送'}</span>
-            <svg aria-hidden="true" viewBox="0 0 24 24" focusable="false" className="h-3.5 w-3.5 fill-none stroke-current" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M12 19V5" /><path d="m6.5 10.5 5.5-5.5 5.5 5.5" /></svg>
-          </button>
-        </div>
+        {selectedAssets.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5 px-4 pt-3">
+            {selectedAssets.map((asset) => (
+              <span
+                key={asset.id}
+                className="inline-flex max-w-[220px] items-center gap-1.5 rounded-full border border-ops-border/45 bg-ops-deep/75 px-2.5 py-1 text-[12px] font-medium text-ops-text/90"
+                title={`${asset.name} (${asset.host || '本地'})`}
+              >
+                <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 shrink-0 text-ops-muted" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="2" y="4" width="20" height="6" rx="1.5" />
+                  <rect x="2" y="14" width="20" height="6" rx="1.5" />
+                  <path d="M6 7h.01M6 17h.01" />
+                </svg>
+                <span className="truncate">{asset.name}</span>
+                {!isRunning ? (
+                  <button
+                    type="button"
+                    disabled={assetScopeSaving}
+                    onClick={() => removeSelectedAsset(asset.id)}
+                    aria-label={`移除资产 ${asset.name}`}
+                    className="ml-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-ops-muted/80 transition hover:bg-ops-text/15 hover:text-ops-text disabled:opacity-40"
+                  >
+                    <svg viewBox="0 0 24 24" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M18 6 6 18M6 6l12 12" />
+                    </svg>
+                  </button>
+                ) : null}
+              </span>
+            ))}
+          </div>
+        ) : null}
+
+        <textarea
+          id="prompt-input"
+          ref={textareaRef}
+          rows={2}
+          className="min-h-[60px] w-full resize-none bg-transparent px-4 pb-2 pt-3 text-[14px] font-normal leading-relaxed text-ops-text caret-ops-text outline-none placeholder:text-ops-muted/45 scrollbar-thin"
+          value={prompt}
+          onChange={(event) => onPromptChange(event.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault()
+              void submitPrompt()
+            }
+          }}
+          placeholder={isRunning ? runningCopy.placeholder : selectedAssetIds.length > 0 ? t('assistant.promptPlaceholder') : '直接描述问题；点击左下角 + 可指定目标资产…'}
+        />
 
         {blockedRun ? (
-          <div className="relative flex items-center gap-2 border-t border-ops-warning/15 bg-ops-warning/8 px-3 py-2 text-[11px] font-bold text-ops-warning">
+          <div className="relative flex items-center gap-2 border-t border-ops-warning/15 bg-ops-warning/8 px-4 py-2 text-[12px] font-medium text-ops-warning">
             <span className="min-w-0 flex-1 truncate">{blockedRun.message}</span>
             {onViewBlockedRun ? (
               <button
                 type="button"
-                className="shrink-0 rounded-lg border border-ops-warning/30 px-2.5 py-1 text-[10px] font-black transition hover:bg-ops-warning/10 active:scale-95"
+                className="shrink-0 rounded-lg border border-ops-warning/30 px-2.5 py-1 text-[13px] font-semibold transition hover:bg-ops-warning/10 active:scale-95"
                 onClick={onViewBlockedRun}
               >
                 {blockedRun.actionLabel}
@@ -239,66 +255,114 @@ export function PromptInput({
           </div>
         ) : null}
 
-        <div className="relative z-20 flex items-center gap-2 px-3 pb-2.5 pt-0.5">
-          <div className="flex min-w-0 flex-1 items-center gap-2 overflow-visible">
-            <div className="flex min-w-0 items-center gap-1.5 rounded-full px-1.5 py-1" aria-label={t('assistant.context')}>
-              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-ops-green" />
-              <span className="max-w-[150px] truncate text-[9px] font-semibold text-ops-text/75">{selectedAsset?.name ?? '未关联设备'}</span>
-              <span className="hidden max-w-[120px] truncate font-mono text-[9px] text-ops-muted/45 lg:inline">{selectedAsset ? selectedAsset.host || '本地' : '可直接提问'}</span>
-            </div>
-            <button
-              type="button"
-              className={`shrink-0 rounded border px-2 py-1 text-[9px] font-semibold transition ${incidentMode ? 'border-ops-danger/40 bg-ops-danger/10 text-ops-danger' : 'border-ops-border/25 text-ops-muted/60 hover:text-ops-text'}`}
-              aria-pressed={incidentMode}
-              title="启用事故响应框架；不会绕过命令审批"
-              onClick={() => setIncidentMode((current) => !current)}
+        <div className="relative z-20 flex items-center justify-between gap-2 px-3 pb-2.5 pt-1">
+          <div className="flex items-center gap-1">
+            <AssetScopeSelector
+              assets={assets}
+              selectedAssetIds={selectedAssetIds}
+              disabled={isRunning}
+              saving={assetScopeSaving}
+              onChange={onChangeSelectedAssetIds}
+            />
+            {assetScopeSaving ? (
+              <span className="text-[13px] text-ops-muted/75">更新资产中…</span>
+            ) : null}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <ModelSelector models={models} selectedModel={selectedModel} onModelChange={onModelChange} />
+
+            <span
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ops-muted/75 transition hover:bg-ops-text/8"
+              title={contextUsageTitle(contextStatus)}
+              aria-label={contextUsageTitle(contextStatus)}
             >
-              事故模式
-            </button>
-            {isRunning ? (
+              <svg viewBox="0 0 22 22" className="h-[19px] w-[19px] -rotate-90" aria-hidden="true">
+                <circle
+                  cx="11"
+                  cy="11"
+                  r={radius}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeOpacity="0.22"
+                  strokeWidth="2.2"
+                />
+                <circle
+                  cx="11"
+                  cy="11"
+                  r={radius}
+                  fill="none"
+                  stroke={contextStatusColor(contextStatus)}
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeDasharray={circumference}
+                  strokeDashoffset={dashOffset}
+                />
+              </svg>
+            </span>
+
+            {isRunning && !canSend ? (
               <button
-                className="inline-flex shrink-0 items-center gap-1.5 rounded border border-ops-danger/30 bg-ops-danger/[0.06] px-2 py-1 text-[9px] font-semibold text-ops-danger transition hover:bg-ops-danger/[0.12] active:scale-95"
                 type="button"
                 onClick={() => void onCancel()}
                 aria-label="停止当前 Agent 运行"
                 title="停止当前 Agent 运行"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-ops-text text-ops-bg transition hover:bg-ops-text/85 active:scale-95"
               >
-                <svg aria-hidden="true" viewBox="0 0 24 24" focusable="false" className="h-2.5 w-2.5 fill-current"><rect x="5" y="5" width="14" height="14" rx="2" /></svg>
-                停止
+                <svg aria-hidden="true" viewBox="0 0 24 24" className="h-3.5 w-3.5 fill-current">
+                  <rect x="6" y="6" width="12" height="12" rx="2" />
+                </svg>
               </button>
-            ) : null}
+            ) : (
+              <>
+                {isRunning ? (
+                  <button
+                    type="button"
+                    onClick={() => void onCancel()}
+                    aria-label="停止当前 Agent 运行"
+                    title="停止当前 Agent 运行"
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-ops-danger/35 bg-ops-danger/10 text-ops-danger transition hover:bg-ops-danger/20 active:scale-95"
+                  >
+                    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-3 w-3 fill-current">
+                      <rect x="6" y="6" width="12" height="12" rx="2" />
+                    </svg>
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => void submitPrompt()}
+                  disabled={!canSend}
+                  aria-label={isRunning ? runningCopy.sendLabel : t('assistant.runMission')}
+                  title={isRunning ? runningCopy.sendTitle : '发送'}
+                  className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-all duration-150 active:scale-95 ${
+                    canSend
+                      ? 'bg-ops-text text-ops-bg hover:bg-ops-text/85'
+                      : 'cursor-not-allowed bg-ops-text/15 text-ops-muted/45'
+                  }`}
+                >
+                  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-[18px] w-[18px] fill-none stroke-current" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M12 19V5" />
+                    <path d="m6 11 6-6 6 6" />
+                  </svg>
+                </button>
+              </>
+            )}
           </div>
-
-          <span
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-[4px] px-1.5 py-0.5 font-mono text-[9px] text-ops-muted/60"
-            title={contextUsageTitle(contextStatus)}
-            aria-label={contextUsageTitle(contextStatus)}
-          >
-            <span
-              aria-hidden="true"
-              className="h-3 w-3 rounded-full"
-              style={{
-                background: `conic-gradient(${contextStatusColor(contextStatus)} ${contextPercent(contextStatus)}%, rgba(148,163,184,0.22) 0)`,
-              }}
-            />
-            <span>{contextUsageLabel(contextStatus)}</span>
-          </span>
-          <ModelSelector models={models} selectedModel={selectedModel} onModelChange={onModelChange} />
         </div>
       </div>
 
       {shouldShowSlashSuggestions ? (
         <div
-          className="absolute bottom-[calc(100%+0.35rem)] left-3 right-14 z-50 overflow-hidden rounded-md border border-ops-cyan/20 bg-ops-deep/95 shadow-[0_18px_60px_rgba(0,0,0,0.45)] backdrop-blur-xl"
+          className="absolute bottom-[calc(100%+0.45rem)] left-3 right-14 z-50 overflow-hidden rounded-xl border border-ops-border/45 bg-ops-deep/95 shadow-[0_18px_60px_rgba(0,0,0,0.45)] backdrop-blur-xl"
           role="listbox"
           aria-label={t('assistant.availableSkills')}
         >
-          <div className="border-b border-ops-border/10 px-3.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-ops-muted/65">
+          <div className="border-b border-ops-border/20 px-3.5 py-1.5 text-[13px] font-semibold tracking-wide text-ops-muted/75">
             {t('assistant.slashSkills')}
           </div>
           <div className="max-h-[420px] overflow-y-auto py-1">
             {skillsLoading ? (
-              <div className="px-3.5 py-2.5 text-[12px] text-ops-muted/70">{t('assistant.loadingSkills')}</div>
+              <div className="px-3.5 py-2.5 text-[12px] text-ops-muted/75">{t('assistant.loadingSkills')}</div>
             ) : filteredSkillPackages.length > 0 ? (
               filteredSkillPackages.map((skill) => (
                 <button
@@ -312,12 +376,12 @@ export function PromptInput({
                   role="option"
                   aria-label={`/${skill.name}`}
                 >
-                  <span className="font-mono text-[12px] text-ops-cyan">/{skill.name}</span>
-                  <span className="line-clamp-1 text-[10px] leading-4 text-ops-muted/80">{skill.description || t('settings.noDescription')}</span>
+                  <span className="font-mono text-[13px] text-ops-cyan">/{skill.name}</span>
+                  <span className="line-clamp-1 text-[13px] leading-4 text-ops-muted/80">{skill.description || t('settings.noDescription')}</span>
                 </button>
               ))
             ) : (
-              <div className="px-3.5 py-2.5 text-[12px] text-ops-muted/70">{t('assistant.noMatchingSkills')}</div>
+              <div className="px-3.5 py-2.5 text-[12px] text-ops-muted/75">{t('assistant.noMatchingSkills')}</div>
             )}
           </div>
         </div>

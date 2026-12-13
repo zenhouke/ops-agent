@@ -41,9 +41,12 @@ def connector_factory(asset, *, credential_secret_override: str | None = None):
         return LocalPtyConnector()
 
     if asset_type == "serial":
+        tags = getattr(asset, "tags", [])
+        if isinstance(tags, str):
+            tags = tags.split(",")
         serial_tags = {
             key: value
-            for tag in getattr(asset, "tags", [])
+            for tag in tags
             if ":" in tag
             for key, value in [tag.split(":", 1)]
         }

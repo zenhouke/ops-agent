@@ -55,7 +55,7 @@ export function AssistantMessageContent({
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-ops-cyan/70" style={{ animationDelay: '200ms' }} />
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-ops-cyan/70" style={{ animationDelay: '400ms' }} />
           </div>
-          <span className="text-[10px] font-black uppercase tracking-[0.16em] text-ops-muted/55">{t('conversation.thinking')}</span>
+          <span className="text-[12px] font-black uppercase tracking-[0.16em] text-ops-muted/55">{t('conversation.thinking')}</span>
         </div>
       )
     }
@@ -64,8 +64,8 @@ export function AssistantMessageContent({
 
   return (
     <article className="relative w-full py-1">
-      <div className="mb-2 flex items-center gap-2 text-[10px] font-semibold text-ops-muted/65">
-        <span className="flex h-5 w-5 items-center justify-center rounded-[4px] border border-ops-cyan/20 bg-ops-cyan/8 text-[11px] text-ops-cyan">✦</span>
+      <div className="mb-2 flex items-center gap-2 text-[12px] font-semibold text-ops-muted/65">
+        <span className="flex h-5 w-5 items-center justify-center rounded-[4px] border border-ops-cyan/20 bg-ops-cyan/8 text-[13px] text-ops-cyan">✦</span>
         {message?.ask === 'followup' ? 'Agent 需要确认' : 'Agent'}
         {isStreaming && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-ops-cyan" />}
       </div>

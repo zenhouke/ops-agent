@@ -9,7 +9,7 @@ if os.name != "nt":
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-APP_DIR = Path(os.environ.get("OPS_AGENT_DATA_DIR", PROJECT_ROOT / ".ops-agent"))
+APP_DIR = Path(os.environ.get("OPS_AGENT_DATA_DIR", PROJECT_ROOT / ".ops-agent")).expanduser().resolve()
 ensure_private_directory(APP_DIR)
 DB_PATH = APP_DIR / "ops_agent.db"
 SETTINGS_PATH = APP_DIR / "settings.json"

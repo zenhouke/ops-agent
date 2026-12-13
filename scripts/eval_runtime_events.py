@@ -1708,6 +1708,252 @@ def scenario_unattached_terminal_expiry() -> None:
     service.close_session(terminal_id)
 
 
+def scenario_saved_connection_parameters() -> None:
+    from unittest.mock import Mock, patch
+    from sqlmodel import SQLModel
+    from app.db.models import Asset
+    from app.services.asset_connection_service import AssetConnectionService
+    from app.services.connector_factory import connector_factory
+    from app.services.credential_service import CredentialService
+    from app.shared.schemas import AssetCreate
+
+    for tags, expected in [([], (8, "N", 1.0)), (["data-bits:7", "parity:even", "stop-bits:2"], (7, "E", 2.0)),
+                           (["data-bits:5", "parity:odd", "stop-bits:1.5"], (5, "O", 1.5))]:
+        for stored in (tags, ",".join(tags)):
+            asset = SimpleNamespace(id=7, asset_type="serial", tags=stored, host="/dev/review", port=9600)
+            with patch("app.shared.secret_key.get_ops_agent_secret_key", return_value="review-placeholder"), \
+                 patch("app.services.connector_factory.SerialConnector") as serial:
+                connector_factory(asset)
+                values = serial.call_args.kwargs
+                assert (values["bytesize"], values["parity"], values["stopbits"]) == expected
+        for invalid in ["data-bits:invalid", "stop-bits:invalid"]:
+            with patch("app.shared.secret_key.get_ops_agent_secret_key", return_value="review-placeholder"), \
+                 patch("app.services.connector_factory.SerialConnector") as serial:
+                try:
+                    connector_factory(SimpleNamespace(asset_type="serial", tags=invalid))
+                except ValueError:
+                    pass
+                else:
+                    raise AssertionError("Invalid serial parameters accepted")
+                serial.assert_not_called()
+
+    db = create_engine("sqlite://")
+    SQLModel.metadata.create_all(db)
+    values = dict(name="proxy-test", asset_type="linux", host="192.0.2.1", username="test", auth_type="password",
+                  proxy_type="socks5", proxy_host="proxy.invalid", proxy_port=1080, proxy_username="operator")
+    crypto = CredentialService("review-placeholder")
+    with Session(db) as session, patch("app.db.session.engine", db), \
+         patch("app.shared.secret_key.get_ops_agent_secret_key", return_value="review-placeholder"), \
+         patch("app.services.connector_factory.ServerConnector") as connector:
+        asset = Asset(**values, proxy_password_encrypted=crypto.encrypt_secret("saved-proxy"))
+        session.add(asset)
+        session.commit()
+        session.refresh(asset)
+        payload = AssetCreate(**values, credential_secret="login-only")
+        service = AssetConnectionService()
+        for changed, password in [({}, "saved-proxy"), ({"proxy_password": SecretStr("override")}, "override"),
+                                  ({"proxy_host": "other.invalid"}, None), ({"proxy_port": 1081}, None),
+                                  ({"proxy_username": "other-user"}, None), ({"proxy_type": "http_connect"}, None)]:
+            assert service.test(session, asset_id=asset.id, asset_data=payload.model_copy(update=changed))["success"]
+            assert connector.call_args.kwargs["tcp_proxy_config"].password == password
+        assert service.test(session, asset_id=None, asset_data=payload)["success"]
+        assert connector.call_args.kwargs["tcp_proxy_config"].password is None
+        assert service.test(session, asset_id=asset.id, asset_data=payload)["success"]
+        assert connector.call_args.kwargs["tcp_proxy_config"].password == "saved-proxy"
+        session.refresh(asset)
+        assert crypto.decrypt_secret(asset.proxy_password_encrypted, "v2") == "saved-proxy"
+        try:
+            service.test(session, asset_id=99999, asset_data=payload)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Missing asset accepted")
+    db.dispose()
+
+
+def scenario_scheduled_inspection_retry_chain() -> None:
+    from copy import deepcopy
+    from unittest.mock import Mock, patch
+    from app.db.repositories.operations import OperationRepository
+    from app.services.operations_service import OperationsService
+    from app.services.scheduled_run_service import ScheduledRunService, ScheduledRunInterrupted
+
+    operation = dict(id="op_original", kind="inspection", status="partial", message="pending",
+                     payload={"instanceId": 1, "organization": "org", "prompt": "inspect", "scheduledJobId": 7},
+                     createdAt="2026-12-13T00:00:00Z", total=2, completed=2, retryOf=None,
+                     items=[{"assetId": 7, "status": "waiting_approval", "runtimeId": "runtime-7", "message": "pending"},
+                            {"assetId": 8, "status": "failed", "message": "offline"}])
+    for status in ["queued", "running", "waiting_approval", "waiting_input", "resuming", "completed", "failed"]:
+        with TemporaryDirectory() as directory:
+            repo = OperationRepository(Path(directory))
+            repo.save(deepcopy(operation))
+            state = SimpleNamespace(phase="approving", summary="", error_message="")
+            service = OperationsService(Path(directory))
+            cancel = Mock()
+            service.bind(inspect_asset=Mock(), runtime_lookup=lambda _: SimpleNamespace(state=state), cancel_runtime=cancel)
+            record = SimpleNamespace(id=7, operation_id=operation["id"], lease_owner="owner")
+            runs = ScheduledRunService(Mock(), SimpleNamespace(get=lambda _: record))
+            with patch.object(service, "validate"), patch.object(service._executor, "submit"), \
+                 patch("app.services.operations_service.get_operations_service", return_value=service):
+                first = service.retry(operation["id"])
+                service._jobs[first["id"]]["status"] = "partial"
+                second = service.retry(first["id"])
+                latest = service._jobs[second["id"]]
+                latest["status"] = status if status in {"queued", "running"} else "partial"
+                item_status = "waiting_approval" if status == "queued" else status
+                latest["items"] = [{"assetId": 7, "runtimeId": "runtime-7", "message": "pending", "status": item_status}]
+                state.phase = {"queued": "approving", "running": "executing", "waiting_approval": "approving", "waiting_input": "waiting_user_input",
+                               "resuming": "executing", "completed": "completed", "failed": "failed"}[status]
+                assert service.latest_attempt(operation["id"])["id"] == second["id"]
+                expected = {"completed": "succeeded", "queued": "resuming", "running": "resuming"}.get(status, status)
+                if status == "completed":
+                    latest["status"] = "completed"
+                assert runs.refresh(7) == expected
+                runs.cancel(7, "wrong-owner")
+                cancel.assert_not_called()
+                service.cancel(operation["id"])
+                cancel.assert_not_called()
+                runs.cancel(7, "owner")
+                if status in {"queued", "running", "waiting_approval", "waiting_input", "resuming"}:
+                    assert cancel.call_args.args == ("runtime-7",)
+                    expected_status = "cancelling" if status in {"queued", "running"} else "cancelled"
+                    assert service.get(second["id"])["status"] == expected_status
+                    state.phase = "failed"
+                    latest["items"][0]["status"] = "cancelled"
+                else:
+                    cancel.assert_not_called()
+                runs.cancel(7, "owner")
+                assert cancel.call_count <= 1
+                record.operation_id = "op_missing"
+                try:
+                    runs.refresh(7)
+                except ScheduledRunInterrupted:
+                    pass
+                else:
+                    raise AssertionError("Missing retry chain was accepted")
+            service.close()
+
+
+def scenario_terminal_shared_output() -> None:
+    from app.services.terminal_service import TerminalService
+    from app.services.terminal_channel import TerminalChannelClosed
+
+    async def exercise():
+        class Connector:
+            def __init__(self):
+                self.pending = deque()
+                self.reading = 0
+                self.max_readers = 0
+            def open_interactive(self): return "connected"
+            def close(self): pass
+            def write(self, value): pass
+            def read(self):
+                self.reading += 1
+                self.max_readers = max(self.max_readers, self.reading)
+                time.sleep(0.001)
+                result = self.pending.popleft() if self.pending else ""
+                self.reading -= 1
+                return result
+        class Channel:
+            def __init__(self, slow=False):
+                self.accepted = asyncio.Event()
+                self.disconnected = asyncio.Event()
+                self.messages = []
+                self.slow = slow
+                self.release = asyncio.Event()
+                self.code = None
+            async def accept(self, **kwargs): self.accepted.set()
+            async def close(self, *, code):
+                self.code = code
+                self.disconnected.set()
+            async def receive_json(self):
+                await self.disconnected.wait()
+                raise TerminalChannelClosed()
+            async def send_json(self, value):
+                self.messages.append(value)
+                if self.slow and value["type"] == "output":
+                    await self.release.wait()
+            def output(self): return "".join(item["data"] for item in self.messages if item["type"] == "output")
+        async def until(predicate):
+            async with asyncio.timeout(3):
+                while not predicate(): await asyncio.sleep(0.005)
+
+        connector = Connector()
+        service = TerminalService(lambda _: connector)
+        terminal_id = service.open_session(SimpleNamespace(id=7))["terminal_id"]
+        first, second = Channel(), Channel()
+        tasks = []
+        try:
+            for channel in [first, second]:
+                tasks.append(asyncio.create_task(service.stream_session(terminal_id, channel)))
+                await channel.accepted.wait()
+            connector.pending.extend(["part-a", "part-b", "part-c"])
+            await until(lambda: first.output() == second.output() == "part-apart-bpart-c")
+            first.disconnected.set()
+            await asyncio.wait_for(tasks[0], 1)
+            connector.pending.append("part-d")
+            await until(lambda: second.output().endswith("part-d"))
+            assert not tasks[1].done()
+            third = Channel()
+            tasks.append(asyncio.create_task(service.stream_session(terminal_id, third)))
+            await until(lambda: third.output() == second.output())
+            connector.pending.append("part-e")
+            await until(lambda: third.output() == second.output() == "part-apart-bpart-cpart-dpart-e")
+            assert connector.max_readers == 1
+            assert service.read_buffered_output(terminal_id) == third.output()
+            assert service.get_output_cursor(terminal_id) == 5
+            service.close_session(terminal_id)
+            await asyncio.wait_for(asyncio.gather(*tasks), 1)
+            assert second.code == third.code == 1000
+            assert not service._sessions and not service._output_buffers
+        finally:
+            for task in tasks: task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            service.close_session(terminal_id)
+        # A slow subscriber must not block others and must be told if replay is evicted.
+        for limit in [3, 4, 5]:
+            connector = Connector()
+            service = TerminalService(lambda _: connector)
+            service.MAX_OUTPUT_BUFFER_CHARS = limit
+            terminal_id = service.open_session(SimpleNamespace(id=7))["terminal_id"]
+            fast, slow = Channel(), Channel(slow=True)
+            tasks = [asyncio.create_task(service.stream_session(terminal_id, c)) for c in [fast, slow]]
+            try:
+                await asyncio.gather(fast.accepted.wait(), slow.accepted.wait())
+                connector.pending.append("a")
+                await until(lambda: fast.output() == slow.output() == "a")
+                connector.pending.extend(["bb", "cc", "dd"])
+                await until(lambda: fast.output() == "abbccdd")
+                slow.release.set()
+                await asyncio.wait_for(tasks[1], 1)
+                assert slow.code == 1013 and any(item["type"] == "error" for item in slow.messages)
+                assert not tasks[0].done()
+                fast.disconnected.set()
+                await asyncio.wait_for(tasks[0], 1)
+            finally:
+                for task in tasks: task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+                service.close_session(terminal_id)
+        # Cancelling a blocked sender releases its peer receive task.
+        connector = Connector()
+        service = TerminalService(lambda _: connector)
+        terminal_id = service.open_session(SimpleNamespace(id=7))["terminal_id"]
+        slow = Channel(slow=True)
+        task = asyncio.create_task(service.stream_session(terminal_id, slow))
+        try:
+            await slow.accepted.wait()
+            connector.pending.append("blocked")
+            await until(lambda: slow.output() == "blocked")
+            slow.disconnected.set()
+            await asyncio.wait_for(task, 1)
+            assert not service._sessions[terminal_id].connection_ids
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            service.close_session(terminal_id)
+    asyncio.run(exercise())
+
+
 def scenario_empty_conversation_reuse() -> None:
     from concurrent.futures import ThreadPoolExecutor
     from app.services.conversation_service import ConversationService
@@ -1971,8 +2217,8 @@ def scenario_scheduler_leases_and_waiting_results() -> None:
             operation = {"id": "op-regression", "status": "partial", "items": [{"runtimeId": "child-runtime", "status": "waiting_approval"}]}
             operations = MagicMock()
             operations.start.return_value = operation
-            operations.list.return_value = [operation]
-            operations.cancel.return_value = operation
+            operations.latest_attempt.return_value = operation
+            operations.cancel_latest_attempt.return_value = operation
             with patch("app.services.operations_service.get_operations_service", return_value=operations):
                 assert scheduler._run_claimed_job_sync(organization_id, organization_owner, threading.Event()) == "resuming"
                 assert leases.get(organization_id).operation_id == "op-regression"
@@ -1990,7 +2236,7 @@ def scenario_scheduler_leases_and_waiting_results() -> None:
                                        {"expired": datetime(2000, 1, 1), "id": organization_id})
                 leases.interrupt_expired()
                 scheduler._runs.cancel(organization_id, organization_owner)
-                operations.cancel.assert_called_once_with("op-regression")
+                operations.cancel_latest_attempt.assert_called_once_with("op-regression")
                 console.runtime_manager.cancel.assert_not_called()
                 # Restart also releases interrupted ownership if the process died during cancellation.
                 leases.interrupt_expired(recover=True)
@@ -2369,8 +2615,324 @@ function harness() {
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def scenario_optional_operations_plugins_preserve_desktop_defaults() -> None:
+    from unittest.mock import MagicMock
+    from app.services.ops_plugin_service import OpsPluginService
+    # Monitoring remains opt-in through extensions. Core startup must not register
+    # collection routes, start a collector, or introduce a time-series dependency.
+    routes = [getattr(route, 'path', '') for route in api_module.app.routes]
+    assert not any(path.startswith('/api/monitoring') for path in routes)
+    for path in ('src/app/api/__init__.py', 'src/app/services/console_app_service.py',
+                 'docker-compose.yml', 'docker-compose.production.yml', 'scripts/build_backend_binary.py'):
+        text = (REPO_ROOT / path).read_text()
+        assert 'monitoring_runtime' not in text and 'prometheus' not in text.lower()
+    with TemporaryDirectory() as directory:
+        root = Path(directory)
+        builtin, local = root / 'builtin', root / 'plugins'
+        builtin.mkdir()
+        manifest_path = local / 'business-metrics' / 'plugin.json'
+        manifest_path.parent.mkdir(parents=True)
+        service = OpsPluginService(builtin_dir=builtin, local_dir=local)
+        delegate = MagicMock()
+        delegate.needs_approval.return_value = ('ask', 'Operator approval required')
+        delegate.execute.side_effect = lambda **kwargs: iter(())
+        assert service.list_plugins() == [] and service.build_tool_handlers(delegate) == []
+        manifest = {
+            'id': 'business-metrics', 'name': 'Business metrics', 'version': '1.0.0',
+            'description': 'Optional metric query tools', 'enabled': False,
+            'tools': [{'name': 'query-metric', 'description': 'Read a custom metric',
+                       'command': 'metric-reader --name {metric}',
+                       'parameters': {'type': 'object', 'properties': {'metric': {'type': 'string', 'maxLength': 32}},
+                                      'required': ['metric']}}],
+        }
+        manifest_path.write_text(json.dumps(manifest))
+        packages = service.list_plugins(refresh=True)
+        assert len(packages) == 1 and packages[0].valid and not packages[0].enabled
+        assert service.build_tool_handlers(delegate) == []
+        manifest['enabled'] = True
+        manifest_path.write_text(json.dumps(manifest))
+        service.list_plugins(refresh=True)
+        handlers = service.build_tool_handlers(delegate)
+        assert len(handlers) == 1 and handlers[0].definition.name == 'ops__business_metrics__query_metric'
+        args = {'metric': 'payments; touch /tmp/no-side-effect', 'authorization_id': 'runtime-only'}
+        assert handlers[0].needs_approval(args)[0] == 'deny'  # Over-length input.
+        args['metric'] = 'payments; echo unsafe'
+        assert handlers[0].needs_approval(args)[0] == 'ask'
+        assert args['command'] == "metric-reader --name 'payments; echo unsafe'"
+        delegate.execute.assert_not_called()
+        for value in ('x' * 31, 'x' * 32):
+            assert handlers[0].needs_approval({'metric': value})[0] == 'ask'
+        assert handlers[0].needs_approval({'metric': 'x' * 33})[0] == 'deny'
+        assert handlers[0].needs_approval({'metric': ''})[0] == 'deny'
+        manifest['enabled'] = False
+        manifest_path.write_text(json.dumps(manifest))
+        service.list_plugins(refresh=True)
+        assert service.build_tool_handlers(delegate) == []
+        manifest_path.write_text('{invalid-json')
+        packages = service.list_plugins(refresh=True)
+        assert not packages[0].valid and not packages[0].enabled
+        assert service.build_tool_handlers(delegate) == []
+
+
+def scenario_desktop_storage_paths_and_migration() -> None:
+    from unittest.mock import patch
+    from app.services import storage_paths, conversation_factory, knowledge_factory
+    with TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        data, legacy = root / 'Application Data', root / 'Legacy Unicode workspace'
+        source = legacy / 'conversations'
+        source.mkdir(parents=True)
+        (source / 'history.json').write_text('{"preserved":true}')
+        environment = {'OPS_AGENT_DESKTOP': 'true', 'OPS_AGENT_LEGACY_DATA_DIR': str(legacy)}
+        with patch.object(storage_paths, 'APP_DIR', data), patch.dict(os.environ, environment):
+            os.environ.pop('OPS_AGENT_CONVERSATIONS_DIR', None)
+            os.environ.pop('OPS_AGENT_KNOWLEDGE_DIR', None)
+            migrated = storage_paths.storage_directory('OPS_AGENT_CONVERSATIONS_DIR', 'conversations')
+            assert migrated == data / 'conversations' and (migrated / 'history.json').read_text() == '{"preserved":true}'
+            assert (source / 'history.json').exists(), 'Legacy data was moved or removed'
+            (migrated / 'history.json').write_text('destination-wins')
+            assert storage_paths.storage_directory('OPS_AGENT_CONVERSATIONS_DIR', 'conversations') == migrated
+            assert (migrated / 'history.json').read_text() == 'destination-wins'
+            assert knowledge_factory._conversation_base_dir() == migrated
+            assert knowledge_factory._knowledge_base_dir() == data / 'knowledge'
+            with patch.dict(os.environ, {'OPS_AGENT_CONVERSATIONS_DIR': str(root / 'explicit')}):
+                assert storage_paths.storage_directory('OPS_AGENT_CONVERSATIONS_DIR', 'conversations') == root / 'explicit'
+            with patch('app.services.conversation_factory.ConversationService') as service:
+                conversation_factory.get_conversation_service()
+                assert service.call_args.kwargs['base_dir'] == migrated
+            if os.name != 'nt':
+                knowledge = legacy / 'knowledge'
+                knowledge.mkdir()
+                (knowledge / 'link').symlink_to(source / 'history.json')
+                try:
+                    knowledge_factory._knowledge_base_dir()
+                except ValueError:
+                    pass
+                else:
+                    raise AssertionError('Unsafe legacy symlink was copied')
+                assert not (data / 'knowledge').exists()
+
+
+def scenario_desktop_platform_key_migration() -> None:
+    from unittest.mock import patch
+    import app.shared.secret_key as module
+    import app.shared.platform_secrets as platform_secrets
+    from app.services.credential_service import CredentialService
+    for platform in ('win32', 'darwin', 'linux'):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'secret.key').write_text('legacy-key-kept-for-existing-ciphertext')
+            encrypted = CredentialService('legacy-key-kept-for-existing-ciphertext').encrypt_secret('saved-credential')
+            vault = {}
+            def keyring(account, value=None):
+                if account not in vault:
+                    if value is None:
+                        raise OSError('Vault is unavailable')
+                    vault[account] = value
+                return vault[account]
+            def dpapi(data, *, decrypt=False):
+                return data.removeprefix(b'protected:') if decrypt else b'protected:' + data
+            with patch.dict(os.environ, {'OPS_AGENT_DATA_DIR': directory}), patch.object(module.sys, 'platform', platform), \
+                 patch.object(platform_secrets, 'windows_protect', side_effect=dpapi), \
+                 patch.object(platform_secrets, 'mac_secret', side_effect=keyring), \
+                 patch.object(platform_secrets, 'linux_secret', side_effect=keyring):
+                first = module._desktop_secret_key()
+                assert first == 'legacy-key-kept-for-existing-ciphertext'
+                assert not (root / 'secret.key').exists()
+                assert module._desktop_secret_key() == first
+                assert CredentialService(first).decrypt_secret(encrypted, 'v2') == 'saved-credential'
+                if platform == 'win32':
+                    (root / 'secret.protected').write_text('invalid-base64')
+                    try:
+                        module._desktop_secret_key()
+                    except ValueError:
+                        pass
+                    else:
+                        raise AssertionError('Corrupt protected key was silently replaced')
+                else:
+                    function = 'mac_secret' if platform == 'darwin' else 'linux_secret'
+                    with patch.object(platform_secrets, function, side_effect=OSError('Locked vault')):
+                        try:
+                            module._desktop_secret_key()
+                        except OSError:
+                            pass
+                        else:
+                            raise AssertionError('Lost vault access silently generated a replacement key')
+                    assert not (root / 'secret.key').exists()
+    with TemporaryDirectory() as directory, patch.dict(os.environ, {'OPS_AGENT_DATA_DIR': directory}), \
+         patch.object(module.sys, 'platform', 'linux'), patch.object(platform_secrets, 'linux_secret', side_effect=OSError('Unavailable')):
+        first = module._desktop_secret_key()
+        assert first and module._desktop_secret_key() == first
+        if os.name != 'nt':
+            assert (Path(directory) / 'secret.key').stat().st_mode & 0o777 == 0o600
+    # On each native CI runner, exercise its real credential API as well.
+    if sys.platform in {'win32', 'darwin'}:
+        with TemporaryDirectory() as directory, patch.dict(os.environ, {'OPS_AGENT_DATA_DIR': directory}):
+            first = module._desktop_secret_key()
+            assert module._desktop_secret_key() == first
+
+
+def scenario_desktop_cooperative_shutdown_and_orphan_detection() -> None:
+    from unittest.mock import patch
+    from app.services.desktop_lifecycle import parent_alive, watch_desktop
+    assert parent_alive(os.getpid())
+    async def exercise():
+        with TemporaryDirectory() as directory:
+            control = Path(directory) / 'shutdown'
+            control.write_text('wrong-token')
+            server = SimpleNamespace(should_exit=False)
+            with patch.dict(os.environ, {'OPS_AGENT_SHUTDOWN_FILE': str(control), 'OPS_AGENT_API_TOKEN': 'lifecycle-only', 'OPS_AGENT_PARENT_PID': '123'}), \
+                 patch('app.services.desktop_lifecycle.parent_alive', return_value=True):
+                worker = asyncio.create_task(watch_desktop(server))
+                await asyncio.sleep(0.02)
+                assert not server.should_exit
+                control.write_text('lifecycle-only')
+                await asyncio.wait_for(worker, 1)
+                assert server.should_exit
+            server.should_exit = False
+            control.unlink()
+            with patch.dict(os.environ, {'OPS_AGENT_SHUTDOWN_FILE': str(control), 'OPS_AGENT_API_TOKEN': 'lifecycle-only', 'OPS_AGENT_PARENT_PID': '123'}), \
+                 patch('app.services.desktop_lifecycle.parent_alive', return_value=False):
+                await asyncio.wait_for(watch_desktop(server), 1)
+                assert server.should_exit
+    asyncio.run(exercise())
+
+
+def scenario_desktop_frontend_bridge_and_update_controls() -> None:
+    javascript = r'''
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const vm = require('node:vm')
+const ts = require('./web/node_modules/typescript')
+const flush = () => new Promise(resolve => setImmediate(resolve))
+function compile(path, dependencies, globals = {}) {
+  const code = ts.transpileModule(fs.readFileSync(path, 'utf8'), { compilerOptions: {
+    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true
+  }}).outputText
+  const exports = {}
+  vm.runInNewContext(code, { exports, require: name => {
+    if (Object.hasOwn(dependencies, name)) return dependencies[name]
+    throw new Error('Unexpected dependency ' + name)
+  }, console, setTimeout, ...globals })
+  return exports
+}
+(async () => {
+  let invoked = 0
+  const browser = compile('web/src/desktop.ts', {'@tauri-apps/api/core': {invoke: async () => {invoked++}}}, {window: {}})
+  assert.equal(await browser.getDesktopApiBaseUrl(), null)
+  assert.equal(invoked, 0)
+  for (const value of [null, {}, {baseUrl: 'x'}, {baseUrl: 2, accessToken: 'x'}]) {
+    const bridge = compile('web/src/desktop.ts', {'@tauri-apps/api/core': {invoke: async () => value}}, {window: {__TAURI_INTERNALS__: {}}})
+    await assert.rejects(() => bridge.getDesktopApiBaseUrl(), /invalid connection/)
+  }
+  const failure = compile('web/src/desktop.ts', {'@tauri-apps/api/core': {invoke: async () => {throw 'Native startup failed'}}}, {window: {__TAURI_INTERNALS__: {}}})
+  await assert.rejects(() => failure.getDesktopApiBaseUrl(), /Native startup failed/)
+  const success = compile('web/src/desktop.ts', {'@tauri-apps/api/core': {invoke: async () => {
+    invoked++; return {baseUrl:'http://127.0.0.1:39001',accessToken:'test-only'}
+  }}}, {window: {__TAURI_INTERNALS__: {}}})
+  assert.equal(await success.getDesktopApiBaseUrl(), 'http://127.0.0.1:39001')
+  assert.equal(await success.getDesktopApiBaseUrl(), 'http://127.0.0.1:39001')
+  assert.equal(invoked, 1)
+  let values = [], cursor = 0, effects = [], listener, unlistened = 0, confirmed = false, reloads = 0
+  const calls = []
+  const jsx = (type, props) => ({type, props: props || {}})
+  const component = compile('web/src/components/settings/DesktopSection.tsx', {
+    'react/jsx-runtime': {jsx, jsxs: jsx, Fragment: 'fragment'},
+    react: { useState: initial => {
+      const index = cursor++; if (!(index in values)) values[index] = initial
+      return [values[index], value => {values[index] = typeof value === 'function' ? value(values[index]) : value}]
+    }, useEffect: effect => { if (!effects.length) effects.push(effect) }},
+    '../../desktop': {isDesktop: () => true, desktopCommand: async name => {
+      calls.push(name)
+      if (name === 'check_update') return {available: true, version: '1.2.3'}
+      if (name === 'install_update') throw new Error('Signature verification failed')
+      if (name === 'desktop_diagnostics') return {platform:'linux', backendRunning:false}
+    }},
+    '../../hooks/useAppearance': {useAppearance: () => ({language:'en-US'})},
+    '../../i18n/locales/desktop.en.json': require('./web/src/i18n/locales/desktop.en.json'),
+    '../../i18n/locales/desktop.zh.json': require('./web/src/i18n/locales/desktop.zh.json'),
+    '@tauri-apps/api/event': {listen: async (name, fn) => {listener = fn; return () => unlistened++}},
+  }, { window: {confirm: () => confirmed, location: {reload: () => reloads++}}, Blob, URL,
+       document: {createElement: () => ({click(){}})} })
+  const render = () => {cursor=0; return component.DesktopSection()}
+  function flatten(node) {
+    if (Array.isArray(node)) return node.flatMap(flatten)
+    if (!node || typeof node !== 'object') return []
+    return [node, ...flatten(node.props.children)]
+  }
+  const button = name => flatten(render()).find(node => node.type === 'button' && JSON.stringify(node.props.children).includes(name))
+  render(); const cleanup = effects[0](); await flush()
+  await button('Check for updates').props.onClick(); await flush()
+  assert.deepEqual(calls, ['check_update'])
+  assert.ok(button('Install'))
+  button('Install').props.onClick(); await flush()
+  assert.equal(calls.length, 1, 'Declining installation still invoked the updater')
+  confirmed = true
+  button('Install').props.onClick(); await flush()
+  assert.equal(calls.at(-1), 'install_update')
+  assert.equal(reloads, 0)
+  assert.ok(JSON.stringify(render()).includes('Signature verification failed'))
+  assert.equal(button('Install'), undefined, 'Failed installation retained a stale update object')
+  listener({payload:{downloaded:50,total:100}})
+  assert.equal(values[3], 50)
+  button('Restart backend').props.onClick(); await flush()
+  assert.equal(reloads, 1)
+  cleanup(); assert.equal(unlistened, 1)
+  console.log('Desktop bridge, native failures, cache, update confirmation, signature failure, progress and cleanup passed')
+})().catch(error => {console.error(error);process.exitCode=1})
+'''
+    result = subprocess.run(['node', '-'], input=javascript, text=True, cwd=REPO_ROOT,
+                            capture_output=True, timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def scenario_desktop_terminal_shutdown_is_bounded() -> None:
+    from unittest.mock import MagicMock
+    from app.services.terminal_service import TerminalService
+    service = TerminalService(connector_factory=MagicMock())
+    first, second = MagicMock(), MagicMock()
+    first.session_manager.close.side_effect = RuntimeError('Fixture close failure')
+    service._sessions['first'] = first
+    service._sessions['second'] = second
+    service.close()
+    second.session_manager.close.assert_called_once()
+    assert not service._sessions
+    service.close()
+    if os.name != 'nt':
+        process = subprocess.Popen(['/bin/sh', '-c', "trap '' TERM; printf 'ready\\n'; sleep 60"],
+                                   stdout=subprocess.PIPE, text=True, start_new_session=True)
+        try:
+            assert process.stdout.readline().strip() == 'ready'
+            connector = LocalPtyConnector()
+            connector._pid = process.pid
+            started = time.monotonic()
+            connector.close()
+            assert time.monotonic() - started < 3
+            assert connector._pid is None
+            try:
+                os.kill(process.pid, 0)
+            except ProcessLookupError:
+                pass
+            else:
+                raise AssertionError('A terminal ignoring SIGTERM survived desktop shutdown')
+        finally:
+            if process.poll() is None:
+                process.kill()
+            process.wait()
+            process.stdout.close()
+
+
 def main() -> int:
     scenarios = [
+        ('desktop_terminal_shutdown_is_bounded', scenario_desktop_terminal_shutdown_is_bounded),
+        ('desktop_frontend_bridge_and_update_controls', scenario_desktop_frontend_bridge_and_update_controls),
+        ('desktop_storage_paths_and_migration', scenario_desktop_storage_paths_and_migration),
+        ('desktop_platform_key_migration', scenario_desktop_platform_key_migration),
+        ('desktop_cooperative_shutdown_and_orphan_detection', scenario_desktop_cooperative_shutdown_and_orphan_detection),
+        ('optional_operations_plugins_preserve_desktop_defaults', scenario_optional_operations_plugins_preserve_desktop_defaults),
+        ("saved_connection_parameters", scenario_saved_connection_parameters),
+        ("scheduled_inspection_retry_chain", scenario_scheduled_inspection_retry_chain),
+        ("terminal_shared_output", scenario_terminal_shared_output),
         ("inspection_retry_ownership_and_alerts", scenario_inspection_retry_ownership_and_alerts),
         ("asset_and_credential_transaction", scenario_asset_and_credential_transaction),
         ("terminal_socket_routing", scenario_terminal_socket_routing),

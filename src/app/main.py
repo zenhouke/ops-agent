@@ -24,6 +24,13 @@ def main() -> None:
     }
     if reload:
         run_options["reload_dirs"] = [str(ROOT_SRC / "app")]
+    if os.getenv('OPS_AGENT_DESKTOP') == 'true':
+        import asyncio
+        import uvicorn
+        from app.services.desktop_lifecycle import serve_desktop
+        asyncio.run(serve_desktop(uvicorn.Config('app.api:app', host=host, port=port, reload=False,
+                                               timeout_graceful_shutdown=10)))
+        return
     import_module("uvicorn").run("app.api:app", **run_options)
 
 if __name__ == "__main__":

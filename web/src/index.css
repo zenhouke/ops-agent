@@ -44,6 +44,11 @@
 
 :root,
 :root[data-theme='dark'] {
+  --ops-font-xs: 11px;
+  --ops-font-sm: 12px;
+  --ops-font-base: 13px;
+  --ops-font-body: 14px;
+  --ops-font-title: 16px;
   --ops-bg: 10 10 10;
   --ops-panel: 20 20 20;
   --ops-strong: 38 38 38;
@@ -87,12 +92,12 @@
   }
 
   .desktop-title-bar {
-    @apply relative z-50 flex h-9 shrink-0 select-none items-center justify-between border-b border-ops-border/35 bg-ops-deep px-3;
+    @apply relative z-50 flex h-10 shrink-0 select-none items-center justify-between border-b border-ops-border/35 bg-ops-deep px-3.5;
     box-shadow: inset 0 -1px 0 rgb(0 0 0 / 0.32);
   }
 
   .desktop-title-button {
-    @apply inline-flex h-7 items-center gap-1.5 rounded-[5px] border border-transparent px-2 text-[10px] font-semibold text-ops-muted transition-all duration-200 hover:border-ops-border/40 hover:bg-ops-panel hover:text-ops-text active:scale-95;
+    @apply inline-flex h-7 items-center gap-1.5 rounded-[5px] border border-transparent px-2.5 text-[12px] font-semibold text-ops-muted transition-all duration-200 hover:border-ops-border/40 hover:bg-ops-panel hover:text-ops-text active:scale-95;
   }
 
   .activity-rail {
@@ -130,23 +135,23 @@
   }
 
   .desktop-breadcrumb-muted {
-    @apply text-[10px] font-medium text-ops-muted/55;
+    @apply text-[12px] font-medium text-ops-muted/65;
   }
 
   .desktop-breadcrumb-strong {
-    @apply text-[10px] font-semibold text-ops-muted;
+    @apply text-[12px] font-semibold text-ops-muted;
   }
 
   .desktop-breadcrumb-separator {
-    @apply text-[10px] text-ops-border;
+    @apply text-[12px] text-ops-border;
   }
 
   .desktop-context-chip {
-    @apply inline-flex h-6 min-w-0 items-center gap-1.5 rounded-[4px] border border-ops-border/30 bg-ops-deep/55 px-2 text-[9px] font-medium text-ops-muted;
+    @apply inline-flex h-7 min-w-0 items-center gap-1.5 rounded-[4px] border border-ops-border/30 bg-ops-deep/55 px-2.5 text-[12px] font-medium text-ops-muted;
   }
 
   .desktop-toolbar-button {
-    @apply inline-flex h-6 items-center gap-1.5 rounded-[4px] border border-ops-border/35 bg-ops-deep/50 px-2 text-[9px] font-semibold text-ops-muted transition-all duration-200 hover:border-ops-cyan/40 hover:text-ops-text active:scale-95;
+    @apply inline-flex h-7 items-center gap-1.5 rounded-[5px] border border-ops-border/35 bg-ops-deep/50 px-2.5 text-[12px] font-medium text-ops-muted transition-all duration-200 hover:border-ops-cyan/40 hover:text-ops-text active:scale-95;
   }
 
   .desktop-toolbar-button-active {
@@ -154,11 +159,11 @@
   }
 
   .desktop-kbd {
-    @apply rounded-[3px] border border-ops-border/30 bg-ops-bg/60 px-1 font-mono text-[8px] font-normal text-ops-muted/65;
+    @apply rounded-[3px] border border-ops-border/30 bg-ops-bg/60 px-1 font-mono text-[10px] font-normal text-ops-muted/70;
   }
 
   .desktop-status-bar {
-    @apply relative z-40 flex h-6 shrink-0 select-none items-center border-t border-ops-border/35 bg-ops-deep text-[9px] text-ops-muted;
+    @apply relative z-40 flex h-7 shrink-0 select-none items-center border-t border-ops-border/35 bg-ops-deep text-[12px] text-ops-muted;
     box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.015);
   }
 
@@ -187,16 +192,16 @@
   }
 
   .field-control {
-    @apply rounded-md border border-ops-border/40 bg-ops-deep text-ops-text px-3 py-2
+    @apply rounded-md border border-ops-border/40 bg-ops-deep text-ops-text px-2.5 py-1.5
       shadow-[inset_0_1px_0_rgba(255,255,255,0.02)] transition-all duration-200
-      placeholder:text-ops-muted/40 text-[13px] font-medium
+      placeholder:text-ops-muted/45 text-[13px] font-medium
       focus:outline-none focus:border-ops-cyan/50 focus:ring-1 focus:ring-ops-cyan/20 focus:shadow-glow;
   }
 
   .button {
     @apply inline-flex items-center justify-center rounded-md border border-ops-border/40
-      bg-ops-panel px-3 py-2 text-[12px] font-semibold tracking-normal text-ops-text transition-all duration-200
-      hover:border-ops-border/60 hover:bg-ops-panel/80 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40;
+      bg-ops-panel px-3 py-1.5 text-[13px] font-semibold tracking-normal text-ops-text transition-all duration-200
+      hover:border-ops-border/60 hover:bg-ops-panel/80 active:scale-95 disabled:cursor-not-allowed disabled:opacity-55;
   }
 
   .button-primary {
@@ -219,8 +224,8 @@
 
   .button-mini {
     @apply inline-flex items-center justify-center rounded-[4px] border border-ops-border/30
-      bg-ops-deep/40 px-2.5 py-1 text-[10px] font-bold tracking-tight text-ops-text transition-all duration-200
-      hover:border-ops-border/60 hover:bg-ops-panel/80 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40;
+      bg-ops-deep/40 px-2.5 py-1 text-[12px] font-semibold tracking-tight text-ops-text transition-all duration-200
+      hover:border-ops-border/60 hover:bg-ops-panel/80 active:scale-95 disabled:cursor-not-allowed disabled:opacity-55;
   }
 
   .button-mini-primary {

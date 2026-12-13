@@ -10,6 +10,7 @@ import { JumpServerSection } from './JumpServerSection'
 import type { PermissionsForm, SettingsDialogProps, SettingsSection } from './settingsTypes'
 import { useModelSettings } from './useModelSettings'
 import { usePromptSettings } from './usePromptSettings'
+import { DesktopSection } from './DesktopSection'
 
 const emptyPermissionsForm: PermissionsForm = {
   allow: [],
@@ -71,8 +72,8 @@ export function SettingsDialog({ selectedModel, onSelectedModelChange, onModelOp
       <section className="flex h-[640px] max-h-[90vh] w-[880px] max-w-[95vw] flex-col overflow-hidden rounded-lg border border-ops-border/45 bg-ops-panel shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="settings-title">
         <header className="flex h-16 shrink-0 items-center justify-between border-b border-ops-border/25 bg-ops-deep/55 px-5">
           <div>
-            <h3 id="settings-title" className="text-[15px] font-semibold text-ops-text">{t('settings.title')}</h3>
-            <p className="mt-0.5 text-[10px] text-ops-muted/65">{t('settings.description')}</p>
+            <h3 id="settings-title" className="text-[16px] font-semibold text-ops-text">{t('settings.title')}</h3>
+            <p className="mt-0.5 text-[12px] text-ops-muted/65">{t('settings.description')}</p>
           </div>
           <button type="button" className="desktop-icon-button" onClick={onClose} aria-label={t('common.close')}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
@@ -84,7 +85,7 @@ export function SettingsDialog({ selectedModel, onSelectedModelChange, onModelOp
               <button
                 key={section}
                 type="button"
-                className={`mb-0.5 w-full rounded px-3 py-2.5 text-left text-[11px] font-medium transition-all duration-200 active:scale-[0.99] ${activeSection === section ? 'bg-ops-text text-ops-bg' : 'text-ops-muted hover:bg-ops-panel hover:text-ops-text'}`}
+                className={`mb-0.5 w-full rounded px-3 py-2.5 text-left text-[13px] font-medium transition-all duration-200 active:scale-[0.99] ${activeSection === section ? 'bg-ops-text text-ops-bg' : 'text-ops-muted hover:bg-ops-panel hover:text-ops-text'}`}
                 onClick={() => setActiveSection(section)}
               >
                 {t(`settings.${section}`)}
@@ -94,7 +95,7 @@ export function SettingsDialog({ selectedModel, onSelectedModelChange, onModelOp
           <main className="min-w-0 flex-1 overflow-y-auto bg-ops-panel/50 p-6">
             {sectionError ? <div className="mb-5 border border-ops-danger/30 bg-ops-danger/5 px-3 py-2 text-xs text-ops-danger">{sectionError}</div> : null}
             {activeSection === 'appearance' ? (
-              <AppearanceSection language={language} themeMode={themeMode} resolvedTheme={resolvedTheme} onLanguageChange={setLanguage} onThemeModeChange={setThemeMode} />
+              <><AppearanceSection language={language} themeMode={themeMode} resolvedTheme={resolvedTheme} onLanguageChange={setLanguage} onThemeModeChange={setThemeMode} /><DesktopSection /></>
             ) : activeSection === 'models' ? (
               <ModelsSection
                 selectedModel={selectedModel}

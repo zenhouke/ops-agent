@@ -54,13 +54,13 @@ export function KnowledgeDraftReview({ conversationId, selectedModel, draft, dra
         <p className="mt-2 max-w-[480px] text-xs leading-5 text-ops-muted/75">
           系统会根据任务事件生成可审核草稿。确认保存后，重要信息会同步写入后端 Markdown 文件；生成草稿时不会自动落盘。
         </p>
-        <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-[11px] text-ops-muted/60">
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-[13px] text-ops-muted/60">
           <span>当前任务</span><span>·</span><span>{conversationId ? compactText(draftSourceConversation?.title ?? '', '已选择') : '未选择'}</span><span>·</span><span>{selectedModel || '未选择模型'}</span>
         </div>
         <button type="button" className="button button-primary mt-6 h-9 px-5" disabled={!conversationId || disabled} onClick={() => { if (conversationId) void onGenerateDraft(conversationId, { modelName: selectedModel || null }) }}>
           {draftLoading ? '正在生成草稿' : '生成可审核草稿'}
         </button>
-        {!conversationId ? <p className="mt-3 text-[10px] text-ops-warning">请先选择或创建一个任务。</p> : null}
+        {!conversationId ? <p className="mt-3 text-[12px] text-ops-warning">请先选择或创建一个任务。</p> : null}
         {draftError ? <div className="mt-4 border border-ops-danger/30 bg-ops-danger/5 px-3 py-2 text-xs text-ops-danger" role="alert">{draftError}</div> : null}
       </section>
     )
@@ -71,7 +71,7 @@ export function KnowledgeDraftReview({ conversationId, selectedModel, draft, dra
       <div className="flex flex-col items-start justify-between gap-3 border-b border-ops-border/25 pb-4 sm:flex-row sm:items-center">
         <div className="min-w-0">
           <h2 className="text-[13px] font-semibold text-ops-text">审核知识草稿</h2>
-          <p className="mt-1 truncate text-[11px] text-ops-muted/70">来源：{compactText(draftSourceConversation?.title ?? '', '当前任务')} · 保存前请确认不包含敏感信息</p>
+          <p className="mt-1 truncate text-[13px] text-ops-muted/70">来源：{compactText(draftSourceConversation?.title ?? '', '当前任务')} · 保存前请确认不包含敏感信息</p>
         </div>
         <button type="button" className="button h-8 px-3" disabled={disabled} onClick={onClearDraft}>放弃草稿</button>
       </div>
@@ -97,7 +97,7 @@ export function KnowledgeDraftReview({ conversationId, selectedModel, draft, dra
       </div>
 
       <div className="mt-5 flex flex-col items-stretch justify-between gap-3 border-t border-ops-border/25 pt-4 sm:flex-row sm:items-center">
-        <p className="text-[11px] leading-5 text-ops-muted/65">保存后将生成 Markdown 文件并进入全局知识检索，可供后续任务引用。</p>
+        <p className="text-[13px] leading-5 text-ops-muted/65">保存后将生成 Markdown 文件并进入全局知识检索，可供后续任务引用。</p>
         <button type="button" className="button button-primary h-9 shrink-0 px-5" disabled={disabled} onClick={() => void onSaveDraft({
           title: form.title,
           summary: form.summary,
@@ -112,13 +112,13 @@ export function KnowledgeDraftReview({ conversationId, selectedModel, draft, dra
 }
 
 function DraftField({ label, value, disabled, placeholder, className = '', onChange }: { label: string; value: string; disabled: boolean; placeholder?: string; className?: string; onChange: (value: string) => void }) {
-  return <label className={className}><span className="mb-1.5 block text-[11px] font-semibold text-ops-muted/75">{label}</span><input className="field-control" value={value} disabled={disabled} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} /></label>
+  return <label className={className}><span className="mb-1.5 block text-[13px] font-semibold text-ops-muted/75">{label}</span><input className="field-control" value={value} disabled={disabled} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} /></label>
 }
 
 function DraftArea({ label, value, disabled, onChange }: { label: string; value: string; disabled: boolean; onChange: (value: string) => void }) {
-  return <label><span className="mb-1.5 block text-[11px] font-semibold text-ops-muted/75">{label}</span><textarea className="field-control min-h-28 resize-y leading-5" value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} /></label>
+  return <label><span className="mb-1.5 block text-[13px] font-semibold text-ops-muted/75">{label}</span><textarea className="field-control min-h-28 resize-y leading-5" value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} /></label>
 }
 
 function ReadOnlySummary({ title, emptyText, items }: { title: string; emptyText: string; items: string[] }) {
-  return <div className="min-h-24 bg-ops-deep/45 p-3"><div className="mb-2 text-[9px] font-semibold tracking-[0.08em] text-ops-muted/55">{title}</div>{items.length > 0 ? <ul className="space-y-1 text-[10px] text-ops-muted">{items.slice(0, 5).map((item, index) => <li key={`${title}-${index}`} className="truncate">{item}</li>)}</ul> : <p className="text-[10px] text-ops-muted/45">{emptyText}</p>}</div>
+  return <div className="min-h-24 bg-ops-deep/45 p-3"><div className="mb-2 text-[12px] font-semibold tracking-[0.08em] text-ops-muted/55">{title}</div>{items.length > 0 ? <ul className="space-y-1 text-[12px] text-ops-muted">{items.slice(0, 5).map((item, index) => <li key={`${title}-${index}`} className="truncate">{item}</li>)}</ul> : <p className="text-[12px] text-ops-muted/45">{emptyText}</p>}</div>
 }

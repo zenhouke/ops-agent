@@ -10,6 +10,15 @@
     "beforeBuildCommand": "pnpm build"
   },
   "app": {
+    "security": {
+      "capabilities": [
+        {
+          "identifier": "desktop-status-events",
+          "windows": ["main"],
+          "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+        }
+      ]
+    },
     "windows": [
       {
         "title": "Ops Agent",

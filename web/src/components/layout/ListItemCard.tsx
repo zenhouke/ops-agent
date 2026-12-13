@@ -14,7 +14,7 @@ export function ListItemCard({ title, meta, active = false, className = '', chil
   return (
     <button type={type} className={mergedClassName} {...props}>
       <span className={`w-full truncate text-[12px] font-semibold tracking-tight ${active ? 'text-ops-cyan' : ''}`}>{title}</span>
-      <span className="mt-0.5 w-full truncate font-mono text-[9px] font-medium tracking-[0.06em] opacity-60">{meta}</span>
+      <span className="mt-0.5 w-full truncate font-mono text-[12px] font-medium tracking-[0.06em] opacity-60">{meta}</span>
       {children}
     </button>
   )

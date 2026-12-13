@@ -57,6 +57,9 @@ def main() -> None:
         f"src/app/db/migration_sql{os.pathsep}app/db/migration_sql",
         "src/app/main.py",
     ]
+    if args.platform == 'windows':
+        # The Windows PTY is imported dynamically only when opening a terminal.
+        pyinstaller_cmd[-1:-1] = ['--collect-all', 'winpty']
     run(pyinstaller_cmd, repo_root)
 
     built_binary = dist_dir / binary_name

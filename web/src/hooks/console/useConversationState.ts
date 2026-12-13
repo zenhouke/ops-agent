@@ -10,6 +10,7 @@ import {
   getConversations,
   getRuntimeSnapshot,
   listConversationRuntimes,
+  updateConversationAssets as updateConversationAssetsApi,
 } from '../../api'
 import type { ConversationContextStatus, ConversationSummary, EventItem, RuntimeSnapshot, RuntimeSummary } from '../../types/ops'
 import { upsertConversationSummary, upsertStreamEvent } from './consoleShared'
@@ -258,6 +259,17 @@ export function useConversationState(selectedModel: string) {
     return created.conversation.id
   }, [selectedModel])
 
+  const updateConversationAssets = useCallback(async (
+    conversationId: string,
+    allowedAssetIds: number[],
+    primaryAssetId?: number | null,
+  ) => {
+    const updated = await updateConversationAssetsApi(conversationId, allowedAssetIds, primaryAssetId)
+    setConversationSummaries((currentItems) => upsertConversationSummary(currentItems, updated))
+    applyConversationSummaryIfActive(updated)
+    return updated
+  }, [applyConversationSummaryIfActive])
+
   const rewriteConversation = useCallback(async (conversationId: string, beforeEventId: string) => {
     const rewritten = await rewriteConversationApi(conversationId, beforeEventId)
     setConversationSummaries((currentItems) => [
@@ -328,6 +340,7 @@ export function useConversationState(selectedModel: string) {
     syncConversationRuntimes,
     refreshConversationList,
     createConversation,
+    updateConversationAssets,
     rewriteConversation,
     deleteConversation,
     loadOlderConversationEvents,

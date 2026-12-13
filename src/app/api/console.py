@@ -301,6 +301,14 @@ async def decide_terminal_request(
         terminal_request = runtime.terminal_requests.get(request_id)
         if terminal_request is None:
             raise KeyError("terminal request not found")
+        runtime_state = getattr(runtime, "state", None)
+        runtime_allowed = list(getattr(getattr(runtime_state, "context", None), "allowed_asset_ids", []) or [])
+        if (
+            payload.approved
+            and runtime_allowed
+            and terminal_request.asset_id not in runtime_allowed
+        ):
+            raise PermissionError("Asset is outside the assets selected for this conversation.")
         asset = get_asset_record(session, terminal_request.asset_id)
         if asset is None:
             raise LookupError("asset not found")
